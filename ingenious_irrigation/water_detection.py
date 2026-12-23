@@ -58,7 +58,7 @@ class WaterDetectionEngine:
 
         motion_ratio = 0.0
         motion_mask = np.zeros_like(gray)
-        if self._prev_gray is not None:
+        if self._prev_gray is not None and self._prev_gray.shape == gray.shape:
             diff = cv2.absdiff(gray, self._prev_gray)
             _, motion_mask = cv2.threshold(diff, 18, 255, cv2.THRESH_BINARY)
             motion_mask = cv2.morphologyEx(motion_mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))

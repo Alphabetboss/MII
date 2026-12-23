@@ -18,9 +18,9 @@ class AstraAssistant:
         self.service = service
         self.simulation = get_simulation_profile()
 
-    def _zone_from_text(self, text: str, default: int = 1) -> int:
+    def _zone_from_text(self, text: str, default: int | None = None) -> int:
         match = re.search(r'zone\s*(\d+)', text)
-        return int(match.group(1)) if match else default
+        return int(match.group(1)) if match else (default or config.ZONE_IDS[0])
 
     def _strip_wake_phrase(self, text: str) -> str:
         line = (text or '').strip()
@@ -34,7 +34,7 @@ class AstraAssistant:
         lowered = line.lower()
         for pattern in patterns:
             lowered = re.sub(pattern, '', lowered, count=1).strip()
-        return lowered or line.lower()
+        return lowered
 
     def _schedule_summary(self) -> str:
         data = self.schedule_store.snapshot()
@@ -232,11 +232,16 @@ class AstraAssistant:
             return self._current_summary(zone=1, force=False)
 
         lower = msg.lower()
+        requested_zone = re.search(r'zone\s*(\d+)', lower)
+        if requested_zone and int(requested_zone.group(1)) not in config.ZONE_IDS:
+            return "That zone is not configured."
 
         if any(phrase in lower for phrase in ['brief', 'summary', 'report', 'system overview', 'quick status']):
             return self._current_summary(zone=self._zone_from_text(lower), force=False)
 
         if 'simulate' in lower or 'scenario' in lower:
+            if not self.simulation.active():
+                return 'Simulation is disabled on this controller.'
             for scenario in ('healthy', 'dry', 'yellow', 'water'):
                 if scenario in lower:
                     self.simulation.update(scenario=scenario)
@@ -268,12 +273,14 @@ class AstraAssistant:
         if m:
             zone = int(m.group(1))
             minutes = int(m.group(2))
+            if not 0 <= minutes <= 240:
+                return 'Choose a runtime from 0 to 240 minutes.'
             self.schedule_store.update_zone(zone, minutes=minutes)
             return f'Locked in. Zone {zone} is now configured for {minutes} minutes.'
 
-        m = re.search(r'(?:stop|shut off|cancel).*(?:zone\s*(\d+))?', lower)
+        m = re.search(r'\b(?:stop|shut off|cancel)\b', lower)
         if m and any(word in lower for word in ['stop', 'shut off', 'cancel']):
-            zone = int(m.group(1)) if m.group(1) else None
+            zone = int(requested_zone.group(1)) if requested_zone else None
             result = self.controller.stop_zone(zone=zone, reason='astra_stop')
             if result.get('ok'):
                 return self._zone_stop_line()

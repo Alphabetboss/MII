@@ -35,6 +35,8 @@ class AutonomousService:
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._running = False
+        self._water_alert_active = False
+        self._analysis_lock = threading.RLock()
         self._last_tick: str | None = None
         self._last_analysis: dict[str, Any] | None = None
 
@@ -82,26 +84,27 @@ class AutonomousService:
         return tail_jsonl(config.DECISION_LOG, limit=limit)
 
     def analyze_once(self, zone: int | None = None) -> dict[str, Any]:
-        frame = self.vision.capture_frame()
-        people = self.vision.detect_people(frame) if frame is not None else None
-        health = self.vision.analyze_health(frame)
-        water_detection = self.vision.detect_water_flow(frame)
-        telemetry = self.sensors.read()
-        decision = None
-        if zone is not None:
-            zone_cfg = self.schedule_store.get_zone(zone)
-            decision = self.engine.recommend(zone, int(zone_cfg.get("minutes", 10)), telemetry, health)
-        payload = {
-            "ts": iso_utc(),
-            "telemetry": telemetry.as_dict(),
-            "health": health.as_dict(),
-            "water_detection": water_detection.as_dict(),
-            "people": people.as_dict() if people is not None else None,
-            "decision": decision.as_dict() if decision is not None else None,
-        }
-        self._last_analysis = payload
-        write_json(config.TELEMETRY_FILE, payload)
-        return payload
+        with self._analysis_lock:
+            frame = self.vision.capture_frame()
+            people = self.vision.detect_people(frame) if frame is not None else None
+            health = self.vision.analyze_health(frame)
+            water_detection = self.vision.detect_water_flow(frame)
+            telemetry = self.sensors.read()
+            decision = None
+            if zone is not None:
+                zone_cfg = self.schedule_store.get_zone(zone)
+                decision = self.engine.recommend(zone, int(zone_cfg.get("minutes", 10)), telemetry, health)
+            payload = {
+                "ts": iso_utc(),
+                "telemetry": telemetry.as_dict(),
+                "health": health.as_dict(),
+                "water_detection": water_detection.as_dict(),
+                "people": people.as_dict() if people is not None else None,
+                "decision": decision.as_dict() if decision is not None else None,
+            }
+            self._last_analysis = payload
+            write_json(config.TELEMETRY_FILE, payload)
+            return payload
 
     def _loop(self) -> None:
         while not self._stop_event.is_set():
@@ -111,55 +114,48 @@ class AutonomousService:
                 self._log_incident("service_error", f"Autonomy loop error: {exc}")
             self._stop_event.wait(config.POLL_SECONDS)
 
-def _next_enabled_zone(self, current_zone: int) -> dict[str, Any] | None:
-    zones = self.schedule_store.snapshot().get('zones', {})
-    ordered = sorted(int(z) for z in zones.keys())
-    if not ordered:
+    def _next_enabled_zone(self, current_zone: int) -> dict[str, Any] | None:
+        zones = self.schedule_store.snapshot().get('zones', {})
+        ordered = sorted(int(z) for z in zones.keys())
+        if not ordered:
+            return None
+        if current_zone not in ordered:
+            next_zone = ordered[0]
+            return {'zone': next_zone, **zones.get(str(next_zone), {})}
+        start_idx = ordered.index(current_zone)
+        for offset in range(1, len(ordered)):
+            candidate = ordered[(start_idx + offset) % len(ordered)]
+            cfg = zones.get(str(candidate), {})
+            if cfg.get('enabled', True):
+                return {'zone': candidate, **cfg}
         return None
-    if current_zone not in ordered:
-        next_zone = ordered[0]
-        return {'zone': next_zone, **zones.get(str(next_zone), {})}
-    start_idx = ordered.index(current_zone)
-    for offset in range(1, len(ordered)):
-        candidate = ordered[(start_idx + offset) % len(ordered)]
-        cfg = zones.get(str(candidate), {})
-        if cfg.get('enabled', True):
-            return {'zone': candidate, **cfg}
-    return None
 
-def _handle_water_detection(self, ai_settings: dict[str, Any], status: dict[str, Any], analysis: dict[str, Any]) -> bool:
-    if not ai_settings.get('astra_enabled', True):
-        return False
-    if not ai_settings.get('water_detection_enabled', True):
-        return False
-    water = analysis.get('water_detection') or {}
-    if not water.get('detected'):
-        return False
-
-    if status.get('watering') and status.get('active_zone'):
-        current_zone = int(status['active_zone'])
-        self.controller.stop_zone(current_zone, reason='water_flow_leak_detected')
-        message = (
-            f'Possible leak detected while Zone {current_zone} was running. '
-            'Astra stopped that zone and moved on to protect the system.'
+    def _handle_water_detection(self, ai_settings: dict[str, Any], status: dict[str, Any], analysis: dict[str, Any]) -> bool:
+        if not ai_settings.get('astra_enabled', True) or not ai_settings.get('water_detection_enabled', True):
+            self._water_alert_active = False
+            return False
+        water = analysis.get('water_detection') or {}
+        telemetry = analysis.get('telemetry') or {}
+        soil = telemetry.get('soil_moisture_pct')
+        pressure = telemetry.get('pressure_psi')
+        # Flowing water is expected during watering; require independent corroboration.
+        corroborated = (soil is not None and soil > 70) or (
+            pressure is not None and (pressure < config.PRESSURE_LOW_PSI or pressure > config.PRESSURE_HIGH_PSI)
         )
-        self._log_incident('zone_leak_detected', message, {'zone': current_zone, 'water_detection': water}, alert=True)
-        self.notifier.notify('Ingenious Irrigation: Zone leak suspected', message, level='warning')
-        next_zone_cfg = self._next_enabled_zone(current_zone)
-        if next_zone_cfg is not None:
-            next_zone = int(next_zone_cfg['zone'])
-            next_minutes = max(1, int(next_zone_cfg.get('minutes', 10)))
-            self.controller.start_zone(next_zone, next_minutes, reason='continue_after_zone_leak')
+        if not water.get('detected') or not corroborated:
+            self._water_alert_active = False
+            return False
+        if status.get('watering'):
+            zone = int(status['active_zone'])
+            result = self.controller.stop_zone(zone, reason='suspected_leak')
+            self.schedule_store.mark_ran(zone)
+            if not self._water_alert_active:
+                self._log_incident('zone_leak_detected', f'Zone {zone}: camera and sensor readings suggest a leak. Stop result: {result.get("ok")}. Inspect before restarting.', {'zone': zone, 'water_detection': water}, alert=True)
+        elif not self._water_alert_active:
+            self._log_incident('suspected_water_leak', 'Unexpected water pattern with abnormal sensor reading while idle. Inspect the supply; closing zone outputs does not isolate an upstream leak.', {'water_detection': water}, alert=True)
+        self._water_alert_active = True
+        # Suppress scheduled runs while the corroborated condition persists.
         return True
-
-    self.controller.stop_all(reason='water_flow_main_leak_detected')
-    main_message = (
-        'Possible main water supply leak detected while no irrigation zone was running. '
-        'Astra shut down watering outputs immediately.'
-    )
-    self._log_incident('main_supply_leak_detected', main_message, {'water_detection': water}, alert=True)
-    self.notifier.notify('Ingenious Irrigation: Main leak suspected', main_message, level='warning')
-    return True
 
     def _tick(self) -> None:
         now = datetime.now()
@@ -198,6 +194,11 @@ def _handle_water_detection(self, ai_settings: dict[str, Any], status: dict[str,
             )
             return
 
+        if self._handle_water_detection(ai_settings, status, analysis):
+            return
+        # Do not automatically restart while a person is still in the spray area.
+        if people.get("people_present") and ai_settings.get("people_avoidance_enabled", True):
+            return
         # Only trigger scheduled runs if idle.
         if status.get("watering"):
             return
@@ -208,7 +209,7 @@ def _handle_water_detection(self, ai_settings: dict[str, Any], status: dict[str,
 
         for zone_cfg in due:
             zone = int(zone_cfg["zone"])
-            if not zone_cfg.get("astra_control_enabled", True):
+            if not ai_settings.get("astra_enabled", True) or not zone_cfg.get("astra_control_enabled", True):
                 result = self.controller.start_zone(zone, int(zone_cfg.get("minutes", 10)), reason="scheduled_manual_profile")
                 if result.get("ok"):
                     self.schedule_store.mark_ran(zone, now)

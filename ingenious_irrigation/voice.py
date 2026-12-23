@@ -35,7 +35,8 @@ class OfflineVoiceService:
         self.remote_audio_dir.mkdir(parents=True, exist_ok=True)
 
     def _detect_engine(self) -> str:
-        requested = str(config.ASTRA_LOCAL_VOICE_ENGINE or 'auto').strip().lower()
+        provider = config.ASTRA_TTS_PROVIDER.lower()
+        requested = provider if provider != 'auto' else str(config.ASTRA_LOCAL_VOICE_ENGINE or 'auto').strip().lower()
         if requested in {'off', 'none', 'disabled'}:
             return 'none'
         if requested in {'elevenlabs', 'eleven', 'cloud'}:
@@ -43,7 +44,7 @@ class OfflineVoiceService:
 
         candidates = []
         if requested in {'auto', ''}:
-            candidates = ['elevenlabs', 'espeak-ng', 'espeak', 'pyttsx3']
+            candidates = ['espeak-ng', 'espeak', 'pyttsx3']
         else:
             candidates = [requested]
 
@@ -78,7 +79,7 @@ class OfflineVoiceService:
             'preferred_voice': self._preferred_voice_label(),
             'provider': self.engine_name,
             'last': dict(self._last),
-            'mode': 'local_offline',
+            'mode': 'cloud' if self.engine_name == 'elevenlabs' else 'local_offline',
             'browser_tts_allowed': bool(config.ASTRA_ALLOW_BROWSER_TTS),
             'output_target': config.ASTRA_AUDIO_OUTPUT,
         }
@@ -156,39 +157,40 @@ class OfflineVoiceService:
             except Exception:
                 pass
 
-def _safe_audio_name(self, context: str) -> Path:
-    stamp = iso_utc().replace(':', '').replace('-', '').replace('T', '_').replace('Z', '')
-    return self.remote_audio_dir / f"astra_{context}_{stamp}.mp3"
+    def _safe_audio_name(self, context: str) -> Path:
+        context = re.sub(r'[^a-zA-Z0-9_-]', '_', context)[:60] or 'general'
+        stamp = iso_utc().replace(':', '').replace('-', '').replace('T', '_').replace('Z', '')
+        return self.remote_audio_dir / f"astra_{context}_{stamp}.mp3"
 
-def _speak_via_elevenlabs(self, text: str, context: str) -> dict[str, Any]:
-    url = f"https://api.elevenlabs.io/v1/text-to-speech/{config.ELEVENLABS_VOICE_ID}"
-    headers = {
-        'xi-api-key': config.ELEVENLABS_API_KEY,
-        'Content-Type': 'application/json',
-        'Accept': 'audio/mpeg',
-    }
-    payload = {
-        'text': text,
-        'model_id': config.ELEVENLABS_MODEL_ID,
-        'output_format': config.ELEVENLABS_OUTPUT_FORMAT,
-        'voice_settings': {
-            'stability': 0.48,
-            'similarity_boost': 0.82,
-            'style': 0.32,
-            'use_speaker_boost': True,
-        },
-    }
-    resp = requests.post(url, json=payload, headers=headers, timeout=20)
-    resp.raise_for_status()
-    out_path = self._safe_audio_name(context)
-    out_path.write_bytes(resp.content)
-    return {
-        'ok': True,
-        'engine': 'elevenlabs',
-        'audio_url': f"/static/generated_tts/{out_path.name}",
-        'context': context,
-        **self.status(),
-    }
+    def _speak_via_elevenlabs(self, text: str, context: str) -> dict[str, Any]:
+        url = f"https://api.elevenlabs.io/v1/text-to-speech/{config.ELEVENLABS_VOICE_ID}"
+        headers = {
+            'xi-api-key': config.ELEVENLABS_API_KEY,
+            'Content-Type': 'application/json',
+            'Accept': 'audio/mpeg',
+        }
+        payload = {
+            'text': text,
+            'model_id': config.ELEVENLABS_MODEL_ID,
+            'output_format': config.ELEVENLABS_OUTPUT_FORMAT,
+            'voice_settings': {
+                'stability': 0.48,
+                'similarity_boost': 0.82,
+                'style': 0.32,
+                'use_speaker_boost': True,
+            },
+        }
+        resp = requests.post(url, json=payload, headers=headers, timeout=20)
+        resp.raise_for_status()
+        out_path = self._safe_audio_name(context)
+        out_path.write_bytes(resp.content)
+        return {
+            'ok': True,
+            'engine': 'elevenlabs',
+            'audio_url': f"/static/generated_tts/{out_path.name}",
+            'context': context,
+            **self.status(),
+        }
 
     def estimate_seconds(self, text: str) -> float:
         words = max(1, len(self._sanitize(text).split()))

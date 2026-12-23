@@ -13,8 +13,6 @@ from .simulation import get_simulation_profile
 
 def _running_on_raspberry_pi() -> bool:
     machine = platform.machine().lower()
-    if machine.startswith(('arm', 'aarch64')):
-        return True
     model_path = '/proc/device-tree/model'
     try:
         if os.path.exists(model_path):
