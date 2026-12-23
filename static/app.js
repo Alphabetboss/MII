@@ -7,8 +7,9 @@ const $ = (id) => document.getElementById(id);
 
 async function httpJson(url, options = {}) {
   const resp = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    signal: options.signal || (typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15000) : undefined),
   });
   const ct = resp.headers.get('content-type') || '';
   const body = ct.includes('application/json') ? await resp.json() : await resp.text();
@@ -35,7 +36,7 @@ function prettyFrequency(cfg) {
   if (frequency === 'daily') return 'Daily';
   if (frequency === 'every_x_days') return `Every ${cfg?.every_x_days || 2} days`;
   if (frequency === 'days_of_week') {
-    const days = (cfg?.days_of_week || []).join(', ');
+    const days = (cfg?.days_of_week || []).map(i => ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i]).filter(Boolean).join(', ');
     return days || 'Selected days';
   }
   return String(frequency).replaceAll('_', ' ');
@@ -46,6 +47,8 @@ function setConnection(ok) {
   if (!pill) return;
   pill.textContent = ok ? 'Connected' : 'Offline';
   pill.classList.toggle('soft', ok);
+  pill.classList.toggle('offline', !ok);
+  for (const id of ['startZoneBtn','stopZoneBtn','sendBtn','greetingBtn','saveZoneScheduleBtn','astraZoneControlToggle','saveAiSettingsBtn','saveSprinklerSettingsBtn','applySimulationBtn']) { if ($(id)) $(id).disabled = !ok; }
 }
 
 // ---------------- Clock (client-side) ----------------
@@ -77,6 +80,9 @@ const voiceState = {
   allowBrowserFallback: false,
   serverTtsAvailable: false,
   preferredVoiceHint: '',
+  macVoices: [],
+  engine: '',
+  choice: 'auto',
 };
 
 function setupSpeechControls(onCommandText) {
@@ -106,10 +112,12 @@ function setupSpeechControls(onCommandText) {
     if (micBtn) {
       micBtn.classList.toggle('active', voiceState.micActive);
       micBtn.textContent = voiceState.micActive ? 'Listening' : 'Mic';
+      micBtn.setAttribute('aria-pressed', String(voiceState.micActive));
     }
     if (convoBtn) {
       convoBtn.classList.toggle('active', voiceState.convoActive);
       convoBtn.textContent = voiceState.convoActive ? 'Talking' : 'Convo';
+      convoBtn.setAttribute('aria-pressed', String(voiceState.convoActive));
     }
     if (!label) return;
     if (voiceState.convoActive) {
@@ -189,53 +197,106 @@ function setupSpeechControls(onCommandText) {
   setUi();
 }
 
-function speakBrowser(text) {
+const FAVORITE_VOICES = /samantha|victoria|zira|ava|allison|serena|jenny|aria|hazel|susan|zoe|karen|moira|tessa|flo|sandy|shelley|female|woman/i;
+function browserVoiceOptions() {
+  return (window.speechSynthesis?.getVoices?.() || []).filter(v => /^en[-_]/i.test(v.lang) && FAVORITE_VOICES.test(v.name));
+}
+function speakBrowser(text, selectedUri = '') {
   const synth = window.speechSynthesis;
-  if (!synth) return;
+  if (!synth || !window.SpeechSynthesisUtterance) return false;
   const utter = new SpeechSynthesisUtterance(text);
-  // pick a confident, friendly voice if available
-  const voices = synth.getVoices?.() || [];
-  const hint = String(voiceState.preferredVoiceHint || '').toLowerCase();
-  const byHint = hint
-    ? voices.find(v => String(v.name || '').toLowerCase().includes(hint) || String(v.voiceURI || '').toLowerCase().includes(hint))
-    : null;
-  const preferred = byHint
-    || voices.find(v => /samantha|victoria|zira|ava|allison|serena|jenny|aria|hazel|susan/i.test(v.name))
-    || voices.find(v => /female|woman/i.test(v.name))
-    || voices.find(v => /en/i.test(v.lang || ''))
+  const voices = browserVoiceOptions();
+  const hint = String(voiceState.preferredVoiceHint || 'Samantha').toLowerCase();
+  const preferred = voices.find(v => v.voiceURI === selectedUri)
+    || voices.find(v => v.name.toLowerCase().includes(hint))
+    || voices.find(v => /samantha|ava|allison|serena|jenny|aria/i.test(v.name))
     || voices[0];
-  if (preferred) utter.voice = preferred;
-  // Slightly crisp, upbeat cadence
-  utter.rate = 1.04;
-  utter.pitch = 1.08;
+  if (!preferred) return false;
+  utter.voice = preferred;
+  utter.lang = preferred.lang;
+  utter.rate = 0.95;
+  utter.pitch = 1.0;
+  utter.onerror = () => showToast('Voice playback failed. Try another voice.', true);
   synth.cancel();
   synth.speak(utter);
+  return true;
+}
+function setupVoicePicker() {
+  const select = $('astraVoiceSelect');
+  const label = $('voiceEngineLabel');
+  const preview = $('previewVoiceBtn');
+  if (!select || !preview) return;
+  try { voiceState.choice = localStorage.getItem('mii-astra-voice') || 'auto'; } catch (_) {}
+  const populate = () => {
+    select.replaceChildren();
+    const option = (value, name) => { const el = document.createElement('option'); el.value = value; el.textContent = name; select.append(el); };
+    option('auto', voiceState.engine === 'macos_say' ? 'Automatic · Mac (Samantha preferred)' : 'Automatic');
+    if (voiceState.serverTtsAvailable) for (const name of voiceState.macVoices) option(`mac:${name}`, `Mac · ${name}`);
+    if (voiceState.allowBrowserFallback) for (const voice of browserVoiceOptions()) option(`browser:${voice.voiceURI}`, `Browser · ${voice.name}`);
+    if ([...select.options].some(o => o.value === voiceState.choice)) select.value = voiceState.choice;
+    else { select.value = 'auto'; voiceState.choice = 'auto'; }
+    if (label) label.textContent = voiceState.engine === 'macos_say' && voiceState.serverTtsAvailable
+      ? 'Mac voices are generated locally. Install enhanced voices in macOS for more natural speech.'
+      : 'Available voices depend on your device. Select one and listen.';
+  };
+  select.addEventListener('change', () => { voiceState.choice = select.value; try {localStorage.setItem('mii-astra-voice', select.value);} catch (_) {} });
+  preview.addEventListener('click', async () => { preview.disabled = true; try { await speakOut('Hi, I’m Astra, your intelligent irrigation assistant. I’m ready whenever you are.', 'voice_preview'); } finally {preview.disabled=false;} });
+  window.speechSynthesis?.addEventListener?.('voiceschanged', populate);
+  populate();
+}
+function setupPortraitPicker() {
+  const portrait = $('astraPortrait'), file = $('portraitFile'), change = $('changePortraitBtn'), reset = $('resetPortraitBtn');
+  if (!portrait || !file || !change || !reset) return;
+  const defaultSrc = portrait.getAttribute('src');
+  const key = 'mii-astra-portrait';
+  const apply = (source, custom) => { portrait.src = source; portrait.dataset.default = String(!custom); reset.hidden = !custom; };
+  try { const saved = localStorage.getItem(key); if (saved && /^data:image\/(png|jpeg|webp);base64,/.test(saved)) apply(saved, true); } catch (_) {}
+  change.addEventListener('click', () => file.click());
+  reset.addEventListener('click', () => { try {localStorage.removeItem(key);} catch (_) {} apply(defaultSrc, false); });
+  file.addEventListener('change', () => {
+    const selected = file.files?.[0]; file.value = '';
+    if (!selected) return;
+    if (!['image/png','image/jpeg','image/webp'].includes(selected.type) || selected.size > 3 * 1024 * 1024) {showToast('Choose a PNG, JPEG or WebP image smaller than 3 MB.', true); return;}
+    const reader = new FileReader();
+    reader.onload = () => { const source = String(reader.result); const img = new Image(); img.onload = () => { apply(source, true); try { localStorage.setItem(key, source); showToast('Astra portrait saved on this browser.'); } catch (_) {showToast('Portrait is displayed, but browser storage is full.',true);} }; img.onerror = () => showToast('Unable to open this image.',true); img.src = source; };
+    reader.onerror = () => showToast('Unable to read this image.',true);
+    reader.readAsDataURL(selected);
+  });
 }
 
 function playServerAudio(audioUrl) {
   if (!audioUrl) return;
-  const audio = new Audio(audioUrl + (audioUrl.includes('?') ? '&' : '?') + 't=' + Date.now());
-  audio.play().catch(() => {});
+  const player = $('astraVoiceAudio');
+  const audio = player || new Audio();
+  audio.src = audioUrl + (audioUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
+  if (player) player.hidden = false;
+  audio.play().catch(() => { if (player) showToast('Press Play below the voice selector to listen.'); });
 }
 
 async function speakOut(text, context = 'general') {
   const line = String(text || '').trim();
   if (!line) return;
 
-  // Prefer Pi/server-side TTS when available (speaker attached to the device).
+  const selected = voiceState.choice || 'auto';
+  if (selected.startsWith('browser:') && voiceState.allowBrowserFallback) {
+    if (!speakBrowser(line, selected.slice(8))) showToast('No matching feminine English browser voice is available.', true);
+    return;
+  }
+  // Prefer native Mac/server TTS when available.
   if (voiceState.serverTtsAvailable) {
     try {
-      const result = await httpJson('/api/astra/speak', { method: 'POST', body: JSON.stringify({ text: line, context }) });
+      const result = await httpJson('/api/astra/speak', { method: 'POST', body: JSON.stringify({ text: line, context, voice_name: selected.startsWith('mac:') ? selected.slice(4) : '' }), signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(35000) : undefined });
       if (result.audio_url) playServerAudio(result.audio_url);
       return;
     } catch (err) {
       // On Pi we avoid browser fallback; surface an on-screen hint instead.
       const label = document.getElementById('micStatusLabel');
-      if (label) label.textContent = 'Astra audio error — check speaker/voice service.';
+      if (label) label.textContent = 'Native voice unavailable — trying a browser voice if allowed.';
+      showToast(`Native speech: ${err.message}`, true);
       if (!voiceState.allowBrowserFallback) return;
     }
   }
-  if (voiceState.preferBrowserTts) speakBrowser(line);
+  if (voiceState.preferBrowserTts) { if (!speakBrowser(line)) showToast('No matching feminine English browser voice is available.', true); } else showToast('Voice playback is unavailable on this station.', true);
 }
 
 // ---------------- Dashboard rendering ----------------
@@ -246,6 +307,8 @@ const dash = {
   settings: null,
   system: null,
   telemetry: null,
+  decisions: [],
+  simulation: null,
 };
 
 function ensureSelectedZone() {
@@ -270,7 +333,8 @@ function currentZoneConfig() {
 
 function gradeForTelemetry(telemetry) {
   // Simple & stable grading for the UI: keep it understandable.
-  const soil = Number(telemetry?.soil_moisture_pct ?? 42);
+  if (telemetry?.soil_moisture_pct == null || !Number.isFinite(Number(telemetry.soil_moisture_pct))) return '—';
+  const soil = Number(telemetry.soil_moisture_pct);
   if (soil >= 35 && soil <= 62) return 'A';
   if ((soil >= 28 && soil < 35) || (soil > 62 && soil <= 70)) return 'B';
   if ((soil >= 22 && soil < 28) || (soil > 70 && soil <= 78)) return 'C';
@@ -297,10 +361,12 @@ function renderZoneSelectors() {
       b.type = 'button';
       b.className = `zone-chip${z === dash.selectedZone ? ' active' : ''}`;
       b.textContent = `Zone ${z}`;
+      b.setAttribute('aria-pressed', String(z === dash.selectedZone));
       b.addEventListener('click', () => {
         dash.selectedZone = z;
         renderZoneSelectors();
         renderAutoCard();
+        populateZoneEditor();
         renderZoneHistory();
       });
       chipRow.appendChild(b);
@@ -339,7 +405,8 @@ function renderAutoCard() {
   if (startEl) startEl.textContent = cfg.start_time || '--:--';
   if (daysEl) daysEl.textContent = prettyFrequency(cfg);
   if (minEl) minEl.textContent = `${cfg.minutes ?? 10} min`;
-  if (sumEl) sumEl.textContent = health.summary || (grade === 'A' ? 'Healthy range.' : 'Needs attention.');
+  if (sumEl) sumEl.textContent = health.summary || (grade === '—' ? 'No sensor reading' : 'Indicative moisture assessment');
+  if ($('waterDetectionSummary')) $('waterDetectionSummary').textContent = `Water pattern: ${dash.telemetry?.water_detection?.summary || 'not checked'}`;
   if (astraToggleEl) astraToggleEl.checked = Boolean(cfg.astra_control_enabled ?? true);
   if (noteEl) {
     const soil = tele.soil_moisture_pct != null ? `Soil moisture is ${Number(tele.soil_moisture_pct).toFixed(0)}%.` : 'Collecting new soil read…';
@@ -352,18 +419,21 @@ function renderManualStatus() {
   if (!el) return;
   const controller = dash.system?.controller || {};
   if (controller.watering) el.textContent = `Watering Zone ${controller.active_zone} now.`;
-  else el.textContent = 'Nothing is watering right now.';
+  else el.textContent = dash.system ? 'All zones are idle.' : 'Controller unavailable.';
+  el.classList.toggle('active', Boolean(controller.watering));
+  renderMetrics();
 }
 
 function appendMessage(who, text) {
   const history = $('messageHistory');
   const output = $('messageOutput');
-  if (output) output.textContent = text;
+  if (output && who === 'Astra') output.textContent = text;
   if (!history) return;
   const row = document.createElement('div');
   row.className = 'msg-row';
   row.innerHTML = `<span class="msg-who">${who}</span><span class="msg-text">${escapeHtml(text)}</span>`;
   history.prepend(row);
+  while (history.children.length > 30) history.lastElementChild.remove();
 }
 
 function escapeHtml(s) {
@@ -387,46 +457,46 @@ async function sendChat(message) {
   }
 }
 
+function metricValue(value, suffix) {
+  return value != null && Number.isFinite(Number(value)) ? `${Number(value).toFixed(0)}${suffix}` : '—';
+}
+function renderMetrics() {
+  const tele = dash.telemetry?.telemetry || {};
+  const ctl = dash.system?.controller;
+  const simulated = dash.simulation?.active || tele.mock || ctl?.backend === 'mock' || dash.system?.simulation?.camera_enabled || dash.system?.simulation?.field_io_enabled;
+  for (const [id, value] of Object.entries({metricSoil: metricValue(tele.soil_moisture_pct,'%'), metricPressure: metricValue(tele.pressure_psi,' PSI'), metricTemp: metricValue(tele.temperature_c,'°C'), metricWatering: !ctl ? '—' : ctl.watering ? `Zone ${ctl.active_zone}` : 'Idle', metricWateringDetail: !ctl ? 'Controller unavailable' : ctl.watering ? `Until ${ctl.ends_at ? new Date(ctl.ends_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : 'timer ends'}` : 'No active zone'})) {
+    if ($(id)) $(id).textContent = value;
+  }
+  if ($('modeLabel')) $('modeLabel').textContent = !ctl ? 'Offline' : simulated ? 'Simulation / mock inputs' : 'Field controller';
+  if ($('modeDescription')) $('modeDescription').textContent = !ctl ? 'No current controller status.' : `${simulated ? 'Synthetic or mixed test data; not field measurements.' : 'Check calibration and source availability before relying on measurements.'} Autonomy: ${dash.system?.service?.running ? 'running' : 'paused'}.`;
+  $('modeBanner')?.classList.toggle('simulated', Boolean(simulated));
+}
+function zonePoints(zone) {
+  return dash.decisions.filter(d => String(d.zone) === String(zone) && d.decision?.score != null && Number.isFinite(Number(d.decision.score))).map(d => ({ ts: d.ts, score: Math.max(0, Math.min(10, Number(d.decision.score))), minutes: d.decision.adjusted_minutes, advisory: d.decision.advisory, simulation: d.simulation }));
+}
 function renderZoneHistory() {
   const grid = $('zoneHistoryGrid');
   if (!grid) return;
+  grid.replaceChildren();
   const zones = zoneIds(dash.schedule);
-  const tele = dash.telemetry?.telemetry || {};
-  const soil = Number(tele.soil_moisture_pct ?? 42);
-  const tempC = Number(tele.temperature_c ?? 24);
-  const pressure = Number(tele.pressure_psi ?? 46);
-
-  grid.innerHTML = '';
-  zones.forEach((z) => {
+  if (!zones.length) { grid.textContent = 'No zones available.'; return; }
+  zones.forEach(z => {
+    const points = zonePoints(z).slice(-14);
+    const latest = points.at(-1);
     const card = document.createElement('div');
-    card.className = 'history-card chrome-panel raised';
-    const grade = gradeForTelemetry({ ...tele, soil_moisture_pct: soil + (Number(z) - 1) * 1.5 });
-    card.innerHTML = `
-      <div class="history-head">
-        <strong>Zone ${z}</strong>
-        <span class="grade-pill">${grade}</span>
-      </div>
-      <div class="history-metrics">
-        <div><span>Soil</span><strong>${Math.max(0, Math.min(100, soil + (Number(z) - 1) * 1.5)).toFixed(0)}%</strong></div>
-        <div><span>Temp</span><strong>${tempC.toFixed(0)}°C</strong></div>
-        <div><span>Pressure</span><strong>${pressure.toFixed(0)} PSI</strong></div>
-      </div>
-      <div class="spark" aria-hidden="true">${sparkline(soil + Number(z))}</div>
-    `;
-    grid.appendChild(card);
+    card.className = 'history-card';
+    const title = document.createElement('div'); title.className = 'history-head';
+    const name = document.createElement('strong'); name.textContent = `Zone ${z}`; title.append(name);
+    const count = document.createElement('small'); count.textContent = `${points.length} recent decisions`; title.append(count); card.append(title);
+    const note = document.createElement('p'); note.className = 'muted';
+    if (!latest) { note.textContent = 'No recorded decisions yet.'; card.append(note); grid.append(card); return; }
+    const metrics = document.createElement('div'); metrics.className = 'history-metrics';
+    for (const [label, value] of [['Hydration score', `${latest.score.toFixed(1)} / 10`], ['Recommended runtime', latest.minutes == null ? '—' : `${latest.minutes} min`]]) { const item = document.createElement('div'); const l = document.createElement('span'); l.textContent = label; const v = document.createElement('strong'); v.textContent = value; item.append(l,v); metrics.append(item); }
+    card.append(metrics);
+    const bars = document.createElement('div'); bars.className = 'mini-trend'; bars.setAttribute('aria-hidden','true');
+    for (const p of points) { const bar = document.createElement('span'); bar.style.height = `${Math.max(6,p.score*10)}%`; bars.append(bar); }
+    card.append(bars); note.textContent = `${latest.advisory || 'Recorded decision'} · ${latest.simulation === true ? 'Simulation' : latest.simulation === false ? 'Field-mode' : 'Source not recorded'}`; card.append(note); grid.append(card);
   });
-}
-
-function sparkline(seed) {
-  // text sparkline with blocks (works without canvas)
-  const vals = Array.from({ length: 18 }, (_, i) => {
-    const wave = Math.sin((i + seed) / 2.8) * 8;
-    const drift = (seed % 5) - 2;
-    const v = 48 + wave + drift - i * 0.25;
-    return Math.max(10, Math.min(90, v));
-  });
-  const blocks = '▁▂▃▄▅▆▇█';
-  return vals.map(v => blocks[Math.floor((v / 100) * (blocks.length - 1))]).join('');
 }
 
 // ---------------- Settings pages ----------------
@@ -473,11 +543,6 @@ async function saveSprinklerSettings() {
     default_zone: Number($('sprinklerDefaultZone')?.value || 1),
     default_minutes: Number($('sprinklerDefaultMinutes')?.value || 10),
     start_time: String($('sprinklerStartTime')?.value || '05:30'),
-    soak_guard_enabled: Boolean($('sprinklerSoakGuard')?.checked),
-    seasonal_blend_enabled: Boolean($('sprinklerSeasonalBlend')?.checked),
-    quiet_hours_enabled: Boolean($('sprinklerQuietHours')?.checked),
-    quiet_hours_start: String($('sprinklerQuietStart')?.value || '22:00'),
-    quiet_hours_end: String($('sprinklerQuietEnd')?.value || '06:00'),
   };
   const res = await httpJson('/api/settings/sprinkler', { method: 'POST', body: JSON.stringify(payload) });
   showToast('Sprinkler settings saved.');
@@ -489,10 +554,6 @@ async function saveAiSettings() {
     astra_enabled: Boolean($('aiAstraEnabled')?.checked),
     water_detection_enabled: Boolean($('aiWaterDetection')?.checked),
     people_avoidance_enabled: Boolean($('aiPeopleAvoidance')?.checked),
-    animal_deterrent_enabled: Boolean($('aiAnimalDeterrent')?.checked),
-    animal_deterrent_start: String($('aiAnimalStart')?.value || '21:00'),
-    animal_deterrent_end: String($('aiAnimalEnd')?.value || '05:00'),
-    animal_deterrent_distance_ft: Number($('aiAnimalDistance')?.value || 18),
     intelligent_override_enabled: Boolean($('aiIntelligentOverride')?.checked),
     intelligent_override_limit_pct: Number($('aiOverrideLimit')?.value || 12),
   };
@@ -502,16 +563,7 @@ async function saveAiSettings() {
 }
 
 async function saveAstraZoneControl(zone, enabled) {
-  const cfg = currentZoneConfig();
-  const payload = {
-    minutes: Number(cfg.minutes ?? 10),
-    enabled: Boolean(cfg.enabled ?? true),
-    astra_control_enabled: Boolean(enabled),
-    start_time: String(cfg.start_time || '05:00'),
-    frequency: String(cfg.frequency || 'daily'),
-    every_x_days: Number(cfg.every_x_days || 2),
-    days_of_week: Array.isArray(cfg.days_of_week) ? cfg.days_of_week : [],
-  };
+  const payload = { astra_control_enabled: Boolean(enabled) };
   const res = await httpJson('/api/schedule/update', { method: 'POST', body: JSON.stringify({ zone: Number(zone), ...payload }) });
   dash.schedule.zones[String(zone)] = res.config;
   renderAutoCard();
@@ -525,47 +577,28 @@ async function saveAstraZoneControl(zone, enabled) {
 function renderDetailsCharts(schedule) {
   const grid = $('detailZoneGrid');
   if (!grid) return;
-  if (!window.Chart) {
-    grid.innerHTML = '<p class="muted">Chart library not loaded.</p>';
-    return;
-  }
-  grid.innerHTML = '';
-
-  zoneIds(schedule).forEach((z) => {
-    const wrap = document.createElement('div');
-    wrap.className = 'detail-zone-card';
-    wrap.innerHTML = `
-      <div class="detail-zone-head"><strong>Zone ${z}</strong><span class="muted">Plant health score</span></div>
-      <canvas id="chart_${z}" height="120"></canvas>
-    `;
-    grid.appendChild(wrap);
-    const ctx = wrap.querySelector('canvas').getContext('2d');
-    const points = Array.from({ length: 14 }, (_, i) => {
-      const base = 72 - i * 0.9;
-      const wave = Math.sin((i + Number(z)) / 2.2) * 4;
-      return Math.max(10, Math.min(100, base + wave + (Number(z) - 1) * 1.5));
-    }).reverse();
-    new Chart(ctx, {
-      type: 'line',
-      data: {
-        labels: points.map((_, i) => `Day ${i + 1}`),
-        datasets: [{
-          data: points,
-          tension: 0.35,
-          pointRadius: 0,
-          borderWidth: 2,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { display: false },
-          y: { display: true, min: 0, max: 100, ticks: { maxTicksLimit: 4 } },
-        },
-      },
-    });
+  grid.replaceChildren();
+  const zones = zoneIds(schedule);
+  if (!zones.length) { grid.textContent = 'No configured zones available.'; return; }
+  zones.forEach(z => {
+    const wrap = document.createElement('article'); wrap.className = 'detail-zone-card';
+    const title = document.createElement('div'); title.className = 'detail-zone-head';
+    const heading = document.createElement('strong'); heading.textContent = `Zone ${z}`;
+    const caption = document.createElement('small'); caption.textContent = 'Hydration score (0–10)'; title.append(heading,caption); wrap.append(title);
+    const points = zonePoints(z).slice(-20);
+    const note = document.createElement('p'); note.className = 'muted';
+    if (!points.length) { note.textContent = 'No recorded schedule decisions yet.'; wrap.append(note); grid.append(wrap); return; }
+    const chart = document.createElement('canvas'); chart.width = 500; chart.height = 180;
+    chart.setAttribute('role','img'); chart.setAttribute('aria-label', `Recorded hydration scores: ${points.map(p => p.score.toFixed(1)).join(', ')}`);
+    wrap.append(chart); grid.append(wrap);
+    const ctx = chart.getContext('2d');
+    const left=34, right=478, top=14, bottom=153;
+    ctx.font='13px system-ui'; ctx.fillStyle='#a6bac1'; ctx.strokeStyle='#38515d';
+    for (const v of [0,5,10]) { const y=bottom-(v/10)*(bottom-top); ctx.fillText(String(v),4,y+4); ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(right,y); ctx.stroke(); }
+    const xy = (p,i) => [points.length === 1 ? (left+right)/2 : left + i*(right-left)/(points.length-1), bottom-p.score*(bottom-top)/10];
+    ctx.strokeStyle='#72dfb4'; ctx.lineWidth=2.5; ctx.beginPath(); points.forEach((p,i) => { const [x,y]=xy(p,i); if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y); }); ctx.stroke();
+    ctx.fillStyle='#72dfb4'; points.forEach((p,i) => { const [x,y]=xy(p,i); ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill(); });
+    const last=points.at(-1); note.textContent=`${points.length} logged decisions · Latest: ${last.score.toFixed(1)}/10 · ${last.simulation === true ? 'Simulation' : last.simulation === false ? 'Field-mode' : 'Source not recorded'}`; wrap.append(note);
   });
 }
 
@@ -585,6 +618,24 @@ function renderList(containerId, items, formatter) {
   });
 }
 
+function populateZoneEditor() {
+  if (!$('zoneStartInput')) return;
+  const cfg=currentZoneConfig();
+  $('zoneStartInput').value=cfg.start_time || '05:00';
+  $('zoneMinutesInput').value=cfg.minutes ?? 10;
+  $('zoneFrequencyInput').value=cfg.frequency || 'daily';
+  $('zoneIntervalInput').value=cfg.every_x_days ?? 2;
+  $('zoneScheduleEnabled').checked=cfg.enabled !== false;
+  document.querySelectorAll('[data-day]').forEach(el => { el.checked=(cfg.days_of_week || []).includes(Number(el.dataset.day)); });
+}
+async function saveZoneSchedule() {
+  const minutes=Number($('zoneMinutesInput').value), interval=Number($('zoneIntervalInput').value);
+  const frequency=$('zoneFrequencyInput').value;
+  const days=[...document.querySelectorAll('[data-day]:checked')].map(e=>Number(e.dataset.day));
+  if (!Number.isInteger(minutes)||minutes<0||minutes>240||!$('zoneStartInput').value||!Number.isInteger(interval)||interval<1||interval>365||frequency==='days_of_week'&&!days.length) { showToast('Check time, duration, interval and selected days.',true); return; }
+  try { const zone=dash.selectedZone; const result=await httpJson('/api/schedule/update',{method:'POST',body:JSON.stringify({zone:Number(zone),minutes,start_time:$('zoneStartInput').value, frequency,every_x_days:interval,days_of_week:days,enabled:$('zoneScheduleEnabled').checked})}); dash.schedule.zones[zone]=result.config; renderAutoCard(); populateZoneEditor(); showToast('Schedule saved.'); } catch(err) {showToast(`Schedule save failed: ${err.message}`,true);}
+}
+
 // ---------------- Boot ----------------
 
 async function boot() {
@@ -601,6 +652,8 @@ async function boot() {
     dash.schedule = schedule;
     dash.settings = settings;
     dash.system = status;
+    dash.selectedZone = String(settings?.sprinkler?.default_zone || zoneIds(schedule)[0] || '1');
+    if ($('manualMinutesInput')) $('manualMinutesInput').value = settings?.sprinkler?.default_minutes ?? 10;
 
     // Voice config for wake-word + TTS routing
     const v = status?.voice || {};
@@ -608,9 +661,11 @@ async function boot() {
     voiceState.astraName = (profile?.name || voiceState.astraName);
     voiceState.serverTtsAvailable = Boolean(v.available);
     // Pi-first: if local/server voice is available, prefer it and avoid browser fallback.
-    voiceState.allowBrowserFallback = !voiceState.serverTtsAvailable;
+    voiceState.allowBrowserFallback = Boolean(v.browser_tts_allowed);
     voiceState.preferBrowserTts = voiceState.allowBrowserFallback;
-voiceState.preferredVoiceHint = v.preferred_voice || '';
+    voiceState.preferredVoiceHint = v.preferred_voice || '';
+    voiceState.macVoices = Array.isArray(v.macos_voices) ? v.macos_voices : [];
+    voiceState.engine = v.engine || '';
 
     setConnection(true);
   } catch (err) {
@@ -620,7 +675,7 @@ voiceState.preferredVoiceHint = v.preferred_voice || '';
 
   // Telemetry (optional)
   try {
-    dash.telemetry = await httpJson('/api/telemetry');
+    if ($('zoneHistoryGrid')) dash.telemetry = await httpJson('/api/telemetry');
   } catch (_) {
     dash.telemetry = null;
   }
@@ -631,6 +686,8 @@ voiceState.preferredVoiceHint = v.preferred_voice || '';
   renderManualStatus();
   renderZoneHistory();
   populateSettingsForms(dash.settings, dash.schedule);
+  populateZoneEditor();
+  renderMetrics();
   renderDetailsCharts(dash.schedule);
 
   // Update any voice copy in the UI.
@@ -643,18 +700,21 @@ voiceState.preferredVoiceHint = v.preferred_voice || '';
       httpJson('/api/decisions?limit=40'),
       httpJson('/api/incidents?limit=40'),
     ]);
-    renderList('decisionList', decisions, (d) => {
+    dash.decisions = Array.isArray(decisions) ? decisions : [];
+    renderZoneHistory();
+    renderDetailsCharts(dash.schedule);
+    renderList('decisionList', [...dash.decisions].reverse(), (d) => {
       const ts = escapeHtml(d.ts || d.timestamp || '');
-      const msg = escapeHtml(d.summary || d.message || JSON.stringify(d));
+      const msg = escapeHtml(d.decision?.advisory ? `Zone ${d.zone}: ${d.decision.advisory} (${d.decision.adjusted_minutes} min, score ${d.decision.score}/10)` : d.summary || d.message || JSON.stringify(d));
       return `<strong>${ts}</strong><span>${msg}</span>`;
     });
-    renderList('incidentList', incidents, (d) => {
+    renderList('incidentList', Array.isArray(incidents) ? [...incidents].reverse() : [], (d) => {
       const ts = escapeHtml(d.ts || d.timestamp || '');
       const msg = escapeHtml(d.summary || d.message || JSON.stringify(d));
       return `<strong>${ts}</strong><span>${msg}</span>`;
     });
   } catch (_) {
-    // ignore
+    for (const id of ['decisionList', 'incidentList', 'detailZoneGrid', 'zoneHistoryGrid']) { if ($(id)) $(id).textContent = 'Logs unavailable. Refresh to retry.'; }
   }
 
   // Wire buttons
@@ -664,6 +724,7 @@ voiceState.preferredVoiceHint = v.preferred_voice || '';
       dash.telemetry = await httpJson('/api/telemetry');
       renderAutoCard();
       renderZoneHistory();
+      renderMetrics();
       showToast('Updated yard read.');
     } catch (err) {
       showToast(`Could not update: ${err.message}`, true);
@@ -683,11 +744,13 @@ voiceState.preferredVoiceHint = v.preferred_voice || '';
     dash.selectedZone = String(e.target.value);
     renderZoneSelectors();
     renderAutoCard();
+    populateZoneEditor();
   });
 
   $('startZoneBtn')?.addEventListener('click', async () => {
     const zone = Number($('manualZoneSelect')?.value || 1);
     const minutes = Number($('manualMinutesInput')?.value || 10);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) { showToast('Enter 1–240 whole minutes.', true); return; }
     try {
       const res = await httpJson(`/api/zone/${zone}/run`, { method: 'POST', body: JSON.stringify({ minutes }) });
       showToast(res.ok ? `Started Zone ${zone}.` : 'Could not start zone.', !res.ok);
@@ -699,7 +762,7 @@ voiceState.preferredVoiceHint = v.preferred_voice || '';
   });
 
   $('stopZoneBtn')?.addEventListener('click', async () => {
-    const zone = Number($('manualZoneSelect')?.value || 1);
+    const zone = Number(dash.system?.controller?.active_zone || $('manualZoneSelect')?.value || 1);
     try {
       const res = await httpJson(`/api/zone/${zone}/stop`, { method: 'POST', body: JSON.stringify({}) });
       showToast(res.ok ? `Stopped Zone ${zone}.` : 'Could not stop zone.', !res.ok);
@@ -732,6 +795,27 @@ voiceState.preferredVoiceHint = v.preferred_voice || '';
     catch (err) { showToast(`Save failed: ${err.message}`, true); }
   });
 
+  $('saveZoneScheduleBtn')?.addEventListener('click', saveZoneSchedule);
+  $('applySimulationBtn')?.addEventListener('click', async () => {
+    try { const res = await httpJson('/api/simulation', {method:'POST',body:JSON.stringify({scenario:$('simScenario').value,people_present:$('simPeople').checked})}); dash.telemetry = res.analysis; renderAutoCard(); renderMetrics(); showToast('Simulation updated.'); }
+    catch(err) {showToast(`Simulation failed: ${err.message}`,true);}
+  });
+  if ($('simulationCard')) {
+    try { dash.simulation = await httpJson('/api/simulation'); $('simulationCard').hidden = !dash.simulation.active; $('simScenario').value = dash.simulation.profile.scenario; $('simPeople').checked = Boolean(dash.simulation.profile.people_present); renderMetrics(); } catch (_) {}
+  }
+  // Refresh controller state without repeatedly triggering fresh camera analyses.
+  if ($('manualStatus')) {
+    let pending = false;
+    window.setInterval(async () => {
+      if (pending) return;
+      pending = true;
+      try { dash.system = await httpJson('/api/system/status'); if (!zoneIds(dash.schedule).length) { dash.schedule = await httpJson('/api/schedule'); renderZoneSelectors(); populateZoneEditor(); } if (dash.system?.telemetry?.telemetry) dash.telemetry = dash.system.telemetry; setConnection(true); renderManualStatus(); renderAutoCard(); }
+      catch (_) { dash.system = null; dash.telemetry = null; setConnection(false); renderManualStatus(); renderAutoCard(); }
+      finally { pending = false; }
+    }, 8000);
+  }
+  setupVoicePicker();
+  setupPortraitPicker();
   // Voice controls (wake-word + conversation mode)
   setupSpeechControls((text) => sendChat(text));
 }

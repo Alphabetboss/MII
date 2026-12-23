@@ -25,7 +25,7 @@ class ZoneSchedule:
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
-        payload["minutes"] = max(0, int(self.minutes))
+        payload["minutes"] = max(0, min(240, int(self.minutes)))
         payload["frequency"] = self.frequency if self.frequency in _ALLOWED_FREQUENCIES else "daily"
         if not payload.get("days_of_week"):
             payload["days_of_week"] = []
@@ -69,9 +69,9 @@ class ScheduleStore:
         return f"{hour:02d}:{minute:02d}"
 
     def _normalize_zone(self, zone: int, raw: dict[str, Any] | None = None) -> dict[str, Any]:
-        raw = raw or {}
+        raw = raw if isinstance(raw, dict) else {}
         try:
-            minutes = max(0, int(raw.get("minutes", 10)))
+            minutes = max(0, min(240, int(raw.get("minutes", 10))))
         except Exception:
             minutes = 10
         frequency = str(raw.get("frequency", "daily")).strip().lower()
@@ -82,6 +82,8 @@ class ScheduleStore:
         except Exception:
             every_x_days = 2
         days_of_week = raw.get("days_of_week") or []
+        if not isinstance(days_of_week, list):
+            days_of_week = []
         days_of_week = [int(x) for x in days_of_week if str(x).isdigit() and 0 <= int(x) <= 6]
         last_run_date = raw.get("last_run_date") or None
         return ZoneSchedule(
@@ -116,6 +118,8 @@ class ScheduleStore:
             return data["zones"][str(zone)]
 
     def update_zone(self, zone: int, **updates: Any) -> dict[str, Any]:
+        if zone not in config.ZONE_IDS:
+            raise ValueError(f"Unknown zone {zone}")
         with self._lock:
             data = self._load()
             current = data["zones"].get(str(zone), self._normalize_zone(zone, {}))

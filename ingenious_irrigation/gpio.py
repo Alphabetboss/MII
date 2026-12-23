@@ -12,8 +12,6 @@ from .field_bus import get_field_bridge
 
 def _running_on_raspberry_pi() -> bool:
     machine = platform.machine().lower()
-    if machine.startswith(('arm', 'aarch64')):
-        return True
     model_path = '/proc/device-tree/model'
     try:
         if os.path.exists(model_path):
@@ -187,7 +185,9 @@ class ESP32ZoneRelayBoard:
 class ZoneRelayBoard:
     def __init__(self, cfg: RelayConfig) -> None:
         backend = config.HARDWARE_BACKEND
-        if backend == 'ESP32_SERIAL':
+        if config.SIMULATION_MODE or config.SIMULATE_FIELD_IO or config.SIMULATE_CAMERA:
+            self._impl = LocalZoneRelayBoard(cfg, force_mock=True)
+        elif backend == 'ESP32_SERIAL':
             self._impl: RelayBoardProtocol = ESP32ZoneRelayBoard(cfg)
         elif backend == 'MOCK':
             self._impl = LocalZoneRelayBoard(cfg, force_mock=True)

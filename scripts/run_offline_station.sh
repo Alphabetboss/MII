@@ -16,6 +16,6 @@ fi
 
 export II_ENV_FILE=.env
 
-./scripts/configure_audio_output.sh
+bash scripts/configure_audio_output.sh
 
 python app.py

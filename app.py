@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from flask import Flask, jsonify, render_template, request, send_from_directory
+from flask import Flask, jsonify, render_template, request, send_from_directory, abort
 
 from ingenious_irrigation import config
 from ingenious_irrigation.astra import AstraAssistant
@@ -13,7 +13,7 @@ from ingenious_irrigation.schedule import ScheduleStore
 from ingenious_irrigation.sensors import SensorSuite
 from ingenious_irrigation.service import AutonomousService
 from ingenious_irrigation.simulation import get_simulation_profile
-from ingenious_irrigation.utils import tail_jsonl
+from ingenious_irrigation.utils import tail_jsonl, write_json
 from ingenious_irrigation.vision import VisionEngine
 from ingenious_irrigation.voice import get_voice_service
 
@@ -32,7 +32,7 @@ simulation = get_simulation_profile()
 voice = get_voice_service()
 service.start()
 
-UI_SETTINGS_FILE = config.DATA_ROOT / 'ui_settings.json'
+UI_SETTINGS_FILE = config.DATA_DIR / 'ui_settings.json'
 DEFAULT_UI_SETTINGS = {
     'sprinkler': {
         'default_zone': 1,
@@ -72,7 +72,8 @@ def load_ui_settings() -> dict:
     if UI_SETTINGS_FILE.exists():
         try:
             stored = json.loads(UI_SETTINGS_FILE.read_text())
-            return _deep_merge_dict(DEFAULT_UI_SETTINGS, stored)
+            if isinstance(stored, dict):
+                return _deep_merge_dict(DEFAULT_UI_SETTINGS, stored)
         except Exception:
             pass
     save_ui_settings(DEFAULT_UI_SETTINGS)
@@ -82,11 +83,25 @@ def load_ui_settings() -> dict:
 def save_ui_settings(payload: dict) -> dict:
     merged = _deep_merge_dict(DEFAULT_UI_SETTINGS, payload or {})
     UI_SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    UI_SETTINGS_FILE.write_text(json.dumps(merged, indent=2))
+    write_json(UI_SETTINGS_FILE, merged)
     return merged
 
 
 ui_settings = load_ui_settings()
+
+
+def _json_object() -> dict:
+    payload = request.get_json(silent=True)
+    if payload is None and not request.data:
+        return {}
+    if not isinstance(payload, dict):
+        abort(400, description='Expected a JSON object.')
+    return payload
+
+
+@app.errorhandler(400)
+def _bad_request(error):
+    return jsonify({'ok': False, 'error': error.description}), 400
 
 
 def _int_arg(value: object, default: int, minimum: int | None = None, maximum: int | None = None) -> int:
@@ -174,8 +189,10 @@ def api_get_schedule():
 
 @app.post('/api/schedule/update')
 def api_update_schedule():
-    payload = request.get_json(silent=True) or {}
-    zone = _int_arg(payload.get('zone', 1), 1, minimum=1)
+    payload = _json_object()
+    zone = _int_arg(payload.get('zone', config.ZONE_IDS[0]), -1)
+    if zone not in config.ZONE_IDS:
+        return jsonify({'ok': False, 'error': 'Unknown zone'}), 400
     updates = {
         'minutes': payload.get('minutes'),
         'enabled': payload.get('enabled'),
@@ -191,7 +208,7 @@ def api_update_schedule():
 
 @app.post('/api/zone/<int:zone>/run')
 def api_run_zone(zone: int):
-    payload = request.get_json(silent=True) or {}
+    payload = _json_object()
     defaults = _zone_defaults(zone)
     minutes = _int_arg(payload.get('minutes', defaults.get('minutes', 10)), int(defaults.get('minutes', 10)), minimum=1, maximum=240)
     result = controller.start_zone(zone, minutes, reason='api_manual_run')
@@ -267,7 +284,9 @@ def api_get_simulation():
 
 @app.post('/api/simulation')
 def api_update_simulation():
-    payload = request.get_json(silent=True) or {}
+    if not simulation.active():
+        return jsonify({'ok': False, 'error': 'Simulation is disabled'}), 409
+    payload = _json_object()
     updates = {
         'scenario': payload.get('scenario'),
         'people_present': payload.get('people_present', payload.get('people')),
@@ -284,6 +303,8 @@ def api_update_simulation():
 
 @app.post('/api/zone/<int:zone>/analyze')
 def api_analyze_zone(zone: int):
+    if zone not in config.ZONE_IDS:
+        return jsonify({'ok': False, 'error': 'Unknown zone'}), 400
     return jsonify(service.analyze_once(zone=zone))
 
 
@@ -310,18 +331,18 @@ def api_astra_profile():
 
 @app.post('/api/astra/speak')
 def api_astra_speak():
-    payload = request.get_json(silent=True) or {}
+    payload = _json_object()
     text = str(payload.get('text') or '').strip()
     context = str(payload.get('context') or 'general').strip() or 'general'
-    result = voice.speak(text, context=context)
+    result = voice.speak(text, context=context, voice_name=str(payload.get('voice_name') or '').strip()[:150])
     return jsonify(result), (200 if result.get('ok') else 400)
 
 
 @app.post('/astra/chat')
 @app.post('/chat')
 def chat():
-    payload = request.get_json(silent=True) or {}
-    message = (payload.get('message') or '').strip()
+    payload = _json_object()
+    message = str(payload.get('message') or '').strip()[:1000]
     reply = astra.respond(message)
     return jsonify({'reply': reply})
 
@@ -341,16 +362,16 @@ def api_get_settings():
 @app.post('/api/settings/sprinkler')
 def api_save_sprinkler_settings():
     global ui_settings
-    payload = request.get_json(silent=True) or {}
-    ui_settings = save_ui_settings({'sprinkler': payload, 'ai': ui_settings.get('ai', {})})
+    payload = _json_object()
+    ui_settings = save_ui_settings(_deep_merge_dict(ui_settings, {'sprinkler': payload}))
     return jsonify({'ok': True, 'settings': ui_settings})
 
 
 @app.post('/api/settings/ai')
 def api_save_ai_settings():
     global ui_settings
-    payload = request.get_json(silent=True) or {}
-    ui_settings = save_ui_settings({'sprinkler': ui_settings.get('sprinkler', {}), 'ai': payload})
+    payload = _json_object()
+    ui_settings = save_ui_settings(_deep_merge_dict(ui_settings, {'ai': payload}))
     return jsonify({'ok': True, 'settings': ui_settings})
 
 

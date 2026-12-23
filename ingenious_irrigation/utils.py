@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import time
+import tempfile
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, List
@@ -27,7 +29,14 @@ def read_json(path: Path, default: Any) -> Any:
 
 def write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2, ensure_ascii=False)
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
 
 
 def append_jsonl(path: Path, payload: dict[str, Any]) -> None:

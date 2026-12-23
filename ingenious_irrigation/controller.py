@@ -35,8 +35,8 @@ class IrrigationController:
     def start_zone(self, zone: int, minutes: int, reason: str = "manual") -> dict[str, Any]:
         minutes = max(0, int(minutes))
         with self._lock:
-            if minutes <= 0:
-                return {"ok": False, "error": "minutes must be > 0"}
+            if not 1 <= minutes <= 240:
+                return {"ok": False, "error": "minutes must be between 1 and 240"}
             if zone not in self.board.cfg.zone_pins:
                 return {"ok": False, "error": f"unknown zone {zone}"}
 
@@ -50,7 +50,9 @@ class IrrigationController:
                 return {"ok": False, "error": f"hardware backend failed to start zone {zone}: {exc}"}
 
             seconds = float(minutes * 60)
-            timer = threading.Timer(seconds, self._timer_stop, args=(zone, "completed"))
+            token = object()
+            self._run_token = token
+            timer = threading.Timer(seconds, self._timer_stop, args=(zone, "completed", token))
             timer.daemon = True
             timer.start()
             now = time.time()
@@ -77,9 +79,9 @@ class IrrigationController:
             self._last_stop_reason = reason
             self._active = None
 
-    def _timer_stop(self, zone: int, reason: str) -> None:
+    def _timer_stop(self, zone: int, reason: str, token: object) -> None:
         with self._lock:
-            if self._active and self._active.zone == zone:
+            if self._active and self._active.zone == zone and self._run_token is token:
                 try:
                     self.board.set_zone(zone, False)
                 except Exception:

@@ -246,8 +246,8 @@ class VisionEngine:
         except Exception as exc:
             return {'method': 'yolo_failed', 'error': str(exc)}, areas
 
-def detect_water_flow(self, frame: np.ndarray | None):
-    return self.water_detector.detect(frame)
+    def detect_water_flow(self, frame: np.ndarray | None):
+        return self.water_detector.detect(frame)
 
     def analyze_health(self, frame: np.ndarray | None) -> HealthAssessment:
         if frame is None:

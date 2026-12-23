@@ -52,3 +52,21 @@ Laptop test quick start
   - `II_ELEVENLABS_API_KEY=...`
   - `II_ELEVENLABS_VOICE_ID=Rachel`
 - If ElevenLabs is enabled, `/api/astra/speak` returns an `audio_url` that browsers can play directly.
+
+## Reliability and operating notes
+
+- On macOS or Linux, run `bash scripts/run_laptop_dev.sh` for a hardware-free simulation. Portable dependencies are separate from Raspberry Pi drivers; once installed, start the app without internet. On Pi, run `bash install_pi.sh` then `bash scripts/run_offline_station.sh`.
+- Run `python -m unittest discover -s tests -v` after installing `requirements-laptop.txt`. Tests force simulation and use temporary data; they never actuate real relays.
+- MII is a Flask application. GitHub Pages cannot execute its Python routes, so the workflow now verifies simulation instead of uploading the whole repository. Run the actual controller locally; do not expose its unauthenticated API to the internet.
+- A camera water-motion flag alone does not identify a leak. The current experimental guard requires additional abnormal soil or pressure evidence. It inhibits scheduled starts while that condition persists; a detected pressure safety fault can independently stop watering. An upstream leak may require a physical master valve or manual shutoff.
+- Hardware calibration, per-zone sensor placement, relay fail-safe behavior, and actual field detection accuracy remain to be validated with controlled trials. Simulation results are not field measurements.
+
+## Dashboard modernization
+
+- Overview includes shared sensor readings, controller mode, manual controls, Astra conversation, per-zone schedule editing, and simulation scenario selection. The diagnostics charts show recorded decision scores rather than generated demo history and work without a CDN.
+- Previously unfinished animal deterrence, quiet hours, seasonal blending, and soak guard remain visible as planned features rather than claiming to control hardware.
+- A simulation flag forces mock relay outputs. The prototype leak guard pauses scheduled starts while corroborating evidence persists; other schedules resume according to their saved times after the condition clears. The guard does not automatically start an unscheduled zone.
+
+### Astra voice and portrait
+
+On macOS, laptop mode uses the installed native `say` voices, preferring Samantha and offering other installed feminine English voices. Select a voice and press **Listen** in the Astra panel; browser choices are available as a fallback. No paid TTS service is required. Install enhanced or premium voices through macOS accessibility speech settings if you want higher-quality speech. **Change photo** selects a local PNG/JPEG/WebP portrait and remembers it in your browser (up to 3 MB); reset restores the in-repository approved portrait. No portrait is sent to an external service.
