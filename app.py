@@ -334,7 +334,7 @@ def api_astra_speak():
     payload = _json_object()
     text = str(payload.get('text') or '').strip()
     context = str(payload.get('context') or 'general').strip() or 'general'
-    result = voice.speak(text, context=context)
+    result = voice.speak(text, context=context, voice_name=str(payload.get('voice_name') or '').strip()[:150])
     return jsonify(result), (200 if result.get('ok') else 400)
 
 

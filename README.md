@@ -66,3 +66,7 @@ Laptop test quick start
 - Overview includes shared sensor readings, controller mode, manual controls, Astra conversation, per-zone schedule editing, and simulation scenario selection. The diagnostics charts show recorded decision scores rather than generated demo history and work without a CDN.
 - Previously unfinished animal deterrence, quiet hours, seasonal blending, and soak guard remain visible as planned features rather than claiming to control hardware.
 - A simulation flag forces mock relay outputs. The prototype leak guard pauses scheduled starts while corroborating evidence persists; other schedules resume according to their saved times after the condition clears. The guard does not automatically start an unscheduled zone.
+
+### Astra voice and portrait
+
+On macOS, laptop mode uses the installed native `say` voices, preferring Samantha and offering other installed feminine English voices. Select a voice and press **Listen** in the Astra panel; browser choices are available as a fallback. No paid TTS service is required. Install enhanced or premium voices through macOS accessibility speech settings if you want higher-quality speech. **Change photo** selects a local PNG/JPEG/WebP portrait and remembers it in your browser (up to 3 MB); reset restores the in-repository approved portrait. No portrait is sent to an external service.

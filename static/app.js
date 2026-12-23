@@ -80,6 +80,9 @@ const voiceState = {
   allowBrowserFallback: false,
   serverTtsAvailable: false,
   preferredVoiceHint: '',
+  macVoices: [],
+  engine: '',
+  choice: 'auto',
 };
 
 function setupSpeechControls(onCommandText) {
@@ -194,53 +197,106 @@ function setupSpeechControls(onCommandText) {
   setUi();
 }
 
-function speakBrowser(text) {
+const FAVORITE_VOICES = /samantha|victoria|zira|ava|allison|serena|jenny|aria|hazel|susan|zoe|karen|moira|tessa|flo|sandy|shelley|female|woman/i;
+function browserVoiceOptions() {
+  return (window.speechSynthesis?.getVoices?.() || []).filter(v => /^en[-_]/i.test(v.lang) && FAVORITE_VOICES.test(v.name));
+}
+function speakBrowser(text, selectedUri = '') {
   const synth = window.speechSynthesis;
-  if (!synth) return;
+  if (!synth || !window.SpeechSynthesisUtterance) return false;
   const utter = new SpeechSynthesisUtterance(text);
-  // pick a confident, friendly voice if available
-  const voices = synth.getVoices?.() || [];
-  const hint = String(voiceState.preferredVoiceHint || '').toLowerCase();
-  const byHint = hint
-    ? voices.find(v => String(v.name || '').toLowerCase().includes(hint) || String(v.voiceURI || '').toLowerCase().includes(hint))
-    : null;
-  const preferred = byHint
-    || voices.find(v => /samantha|victoria|zira|ava|allison|serena|jenny|aria|hazel|susan/i.test(v.name))
-    || voices.find(v => /female|woman/i.test(v.name))
-    || voices.find(v => /en/i.test(v.lang || ''))
+  const voices = browserVoiceOptions();
+  const hint = String(voiceState.preferredVoiceHint || 'Samantha').toLowerCase();
+  const preferred = voices.find(v => v.voiceURI === selectedUri)
+    || voices.find(v => v.name.toLowerCase().includes(hint))
+    || voices.find(v => /samantha|ava|allison|serena|jenny|aria/i.test(v.name))
     || voices[0];
-  if (preferred) utter.voice = preferred;
-  // Slightly crisp, upbeat cadence
-  utter.rate = 1.04;
-  utter.pitch = 1.08;
+  if (!preferred) return false;
+  utter.voice = preferred;
+  utter.lang = preferred.lang;
+  utter.rate = 0.95;
+  utter.pitch = 1.0;
+  utter.onerror = () => showToast('Voice playback failed. Try another voice.', true);
   synth.cancel();
   synth.speak(utter);
+  return true;
+}
+function setupVoicePicker() {
+  const select = $('astraVoiceSelect');
+  const label = $('voiceEngineLabel');
+  const preview = $('previewVoiceBtn');
+  if (!select || !preview) return;
+  try { voiceState.choice = localStorage.getItem('mii-astra-voice') || 'auto'; } catch (_) {}
+  const populate = () => {
+    select.replaceChildren();
+    const option = (value, name) => { const el = document.createElement('option'); el.value = value; el.textContent = name; select.append(el); };
+    option('auto', voiceState.engine === 'macos_say' ? 'Automatic · Mac (Samantha preferred)' : 'Automatic');
+    if (voiceState.serverTtsAvailable) for (const name of voiceState.macVoices) option(`mac:${name}`, `Mac · ${name}`);
+    if (voiceState.allowBrowserFallback) for (const voice of browserVoiceOptions()) option(`browser:${voice.voiceURI}`, `Browser · ${voice.name}`);
+    if ([...select.options].some(o => o.value === voiceState.choice)) select.value = voiceState.choice;
+    else { select.value = 'auto'; voiceState.choice = 'auto'; }
+    if (label) label.textContent = voiceState.engine === 'macos_say' && voiceState.serverTtsAvailable
+      ? 'Mac voices are generated locally. Install enhanced voices in macOS for more natural speech.'
+      : 'Available voices depend on your device. Select one and listen.';
+  };
+  select.addEventListener('change', () => { voiceState.choice = select.value; try {localStorage.setItem('mii-astra-voice', select.value);} catch (_) {} });
+  preview.addEventListener('click', async () => { preview.disabled = true; try { await speakOut('Hi, I’m Astra, your intelligent irrigation assistant. I’m ready whenever you are.', 'voice_preview'); } finally {preview.disabled=false;} });
+  window.speechSynthesis?.addEventListener?.('voiceschanged', populate);
+  populate();
+}
+function setupPortraitPicker() {
+  const portrait = $('astraPortrait'), file = $('portraitFile'), change = $('changePortraitBtn'), reset = $('resetPortraitBtn');
+  if (!portrait || !file || !change || !reset) return;
+  const defaultSrc = portrait.getAttribute('src');
+  const key = 'mii-astra-portrait';
+  const apply = (source, custom) => { portrait.src = source; portrait.dataset.default = String(!custom); reset.hidden = !custom; };
+  try { const saved = localStorage.getItem(key); if (saved && /^data:image\/(png|jpeg|webp);base64,/.test(saved)) apply(saved, true); } catch (_) {}
+  change.addEventListener('click', () => file.click());
+  reset.addEventListener('click', () => { try {localStorage.removeItem(key);} catch (_) {} apply(defaultSrc, false); });
+  file.addEventListener('change', () => {
+    const selected = file.files?.[0]; file.value = '';
+    if (!selected) return;
+    if (!['image/png','image/jpeg','image/webp'].includes(selected.type) || selected.size > 3 * 1024 * 1024) {showToast('Choose a PNG, JPEG or WebP image smaller than 3 MB.', true); return;}
+    const reader = new FileReader();
+    reader.onload = () => { const source = String(reader.result); const img = new Image(); img.onload = () => { apply(source, true); try { localStorage.setItem(key, source); showToast('Astra portrait saved on this browser.'); } catch (_) {showToast('Portrait is displayed, but browser storage is full.',true);} }; img.onerror = () => showToast('Unable to open this image.',true); img.src = source; };
+    reader.onerror = () => showToast('Unable to read this image.',true);
+    reader.readAsDataURL(selected);
+  });
 }
 
 function playServerAudio(audioUrl) {
   if (!audioUrl) return;
-  const audio = new Audio(audioUrl + (audioUrl.includes('?') ? '&' : '?') + 't=' + Date.now());
-  audio.play().catch(() => {});
+  const player = $('astraVoiceAudio');
+  const audio = player || new Audio();
+  audio.src = audioUrl + (audioUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
+  if (player) player.hidden = false;
+  audio.play().catch(() => { if (player) showToast('Press Play below the voice selector to listen.'); });
 }
 
 async function speakOut(text, context = 'general') {
   const line = String(text || '').trim();
   if (!line) return;
 
-  // Prefer Pi/server-side TTS when available (speaker attached to the device).
+  const selected = voiceState.choice || 'auto';
+  if (selected.startsWith('browser:') && voiceState.allowBrowserFallback) {
+    if (!speakBrowser(line, selected.slice(8))) showToast('No matching feminine English browser voice is available.', true);
+    return;
+  }
+  // Prefer native Mac/server TTS when available.
   if (voiceState.serverTtsAvailable) {
     try {
-      const result = await httpJson('/api/astra/speak', { method: 'POST', body: JSON.stringify({ text: line, context }) });
+      const result = await httpJson('/api/astra/speak', { method: 'POST', body: JSON.stringify({ text: line, context, voice_name: selected.startsWith('mac:') ? selected.slice(4) : '' }), signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(35000) : undefined });
       if (result.audio_url) playServerAudio(result.audio_url);
       return;
     } catch (err) {
       // On Pi we avoid browser fallback; surface an on-screen hint instead.
       const label = document.getElementById('micStatusLabel');
-      if (label) label.textContent = 'Astra audio error — check speaker/voice service.';
+      if (label) label.textContent = 'Native voice unavailable — trying a browser voice if allowed.';
+      showToast(`Native speech: ${err.message}`, true);
       if (!voiceState.allowBrowserFallback) return;
     }
   }
-  if (voiceState.preferBrowserTts) speakBrowser(line);
+  if (voiceState.preferBrowserTts) { if (!speakBrowser(line)) showToast('No matching feminine English browser voice is available.', true); } else showToast('Voice playback is unavailable on this station.', true);
 }
 
 // ---------------- Dashboard rendering ----------------
@@ -608,6 +664,8 @@ async function boot() {
     voiceState.allowBrowserFallback = Boolean(v.browser_tts_allowed);
     voiceState.preferBrowserTts = voiceState.allowBrowserFallback;
     voiceState.preferredVoiceHint = v.preferred_voice || '';
+    voiceState.macVoices = Array.isArray(v.macos_voices) ? v.macos_voices : [];
+    voiceState.engine = v.engine || '';
 
     setConnection(true);
   } catch (err) {
@@ -756,6 +814,8 @@ async function boot() {
       finally { pending = false; }
     }, 8000);
   }
+  setupVoicePicker();
+  setupPortraitPicker();
   // Voice controls (wake-word + conversation mode)
   setupSpeechControls((text) => sendChat(text));
 }
