@@ -2,10 +2,10 @@
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
-if [[ -f .env.simulation ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source .env.simulation
-  set +a
+if [[ ! -d .venv ]]; then python3 -m venv .venv; fi
+source .venv/bin/activate
+if ! python -c 'import flask, cv2, numpy, requests' >/dev/null 2>&1; then
+  python -m pip install -r requirements-laptop.txt
 fi
-exec python3 app.py
+export II_ENV_FILE=.env.simulation
+exec python app.py

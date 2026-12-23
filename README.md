@@ -52,3 +52,11 @@ Laptop test quick start
   - `II_ELEVENLABS_API_KEY=...`
   - `II_ELEVENLABS_VOICE_ID=Rachel`
 - If ElevenLabs is enabled, `/api/astra/speak` returns an `audio_url` that browsers can play directly.
+
+## Reliability and operating notes
+
+- On macOS or Linux, run `bash scripts/run_laptop_dev.sh` for a hardware-free simulation. Portable dependencies are separate from Raspberry Pi drivers; once installed, start the app without internet. On Pi, run `bash install_pi.sh` then `bash scripts/run_offline_station.sh`.
+- Run `python -m unittest discover -s tests -v` after installing `requirements-laptop.txt`. Tests force simulation and use temporary data; they never actuate real relays.
+- MII is a Flask application. GitHub Pages cannot execute its Python routes, so the workflow now verifies simulation instead of uploading the whole repository. Run the actual controller locally; do not expose its unauthenticated API to the internet.
+- A camera water-motion flag alone does not identify a leak. The current experimental guard requires additional abnormal soil or pressure evidence. It inhibits scheduled starts while that condition persists; a detected pressure safety fault can independently stop watering. An upstream leak may require a physical master valve or manual shutoff.
+- Hardware calibration, per-zone sensor placement, relay fail-safe behavior, and actual field detection accuracy remain to be validated with controlled trials. Simulation results are not field measurements.

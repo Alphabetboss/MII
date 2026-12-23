@@ -49,7 +49,7 @@ INCIDENT_LOG = LOG_DIR / "incident_log.jsonl"
 NOTIFICATION_LOG = LOG_DIR / "notifications.log"
 
 API_KEY = os.getenv("II_API_KEY", "dev-key")
-APP_HOST = os.getenv("II_HOST", "0.0.0.0")
+APP_HOST = os.getenv("II_HOST", "127.0.0.1")
 APP_PORT = int(os.getenv("II_PORT", "5051"))
 POLL_SECONDS = float(os.getenv("II_POLL_SECONDS", "15"))
 AUTONOMY_ENABLED = os.getenv("II_AUTONOMY_ENABLED", "1").strip().lower() not in {"0", "false", "no"}

@@ -18,4 +18,4 @@ if ! command -v espeak-ng >/dev/null 2>&1 && ! command -v espeak >/dev/null 2>&1
   echo "Debian/Raspberry Pi OS: sudo apt-get update && sudo apt-get install -y espeak-ng libespeak1"
 fi
 
-echo "Done. Start with: source .venv/bin/activate && ./scripts/run_offline_station.sh"
+echo "Done. Start with: source .venv/bin/activate && bash scripts/run_offline_station.sh"

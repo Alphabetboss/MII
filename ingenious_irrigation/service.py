@@ -41,7 +41,7 @@ class AutonomousService:
         self._last_analysis: dict[str, Any] | None = None
 
     def _load_runtime_ai_settings(self) -> dict[str, Any]:
-        path = config.DATA_ROOT / "data" / "ui_settings.json"
+        path = config.DATA_DIR / "ui_settings.json"
         try:
             payload = json.loads(path.read_text()) if path.exists() else {}
             ai = payload.get("ai") if isinstance(payload, dict) else {}
@@ -113,22 +113,6 @@ class AutonomousService:
             except Exception as exc:
                 self._log_incident("service_error", f"Autonomy loop error: {exc}")
             self._stop_event.wait(config.POLL_SECONDS)
-
-    def _next_enabled_zone(self, current_zone: int) -> dict[str, Any] | None:
-        zones = self.schedule_store.snapshot().get('zones', {})
-        ordered = sorted(int(z) for z in zones.keys())
-        if not ordered:
-            return None
-        if current_zone not in ordered:
-            next_zone = ordered[0]
-            return {'zone': next_zone, **zones.get(str(next_zone), {})}
-        start_idx = ordered.index(current_zone)
-        for offset in range(1, len(ordered)):
-            candidate = ordered[(start_idx + offset) % len(ordered)]
-            cfg = zones.get(str(candidate), {})
-            if cfg.get('enabled', True):
-                return {'zone': candidate, **cfg}
-        return None
 
     def _handle_water_detection(self, ai_settings: dict[str, Any], status: dict[str, Any], analysis: dict[str, Any]) -> bool:
         if not ai_settings.get('astra_enabled', True) or not ai_settings.get('water_detection_enabled', True):

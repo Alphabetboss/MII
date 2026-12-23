@@ -10,13 +10,9 @@ fi
 
 source .venv/bin/activate
 
-# Ensure dependencies are installed.  Without this, running python may raise
-# ModuleNotFoundError (e.g., missing Flask).  Installing requirements
-# here prevents that and keeps the environment fresh.  You can remove
-# '--upgrade pip' if you prefer to retain the default pip version.
-pip install --upgrade pip > /dev/null
-pip install -r requirements.txt > /dev/null
-
+# Install once, or when the portable dependencies change.
+if ! python -c 'import flask, cv2, numpy, requests' >/dev/null 2>&1; then
+  python -m pip install -r requirements-laptop.txt
+fi
 export II_ENV_FILE=.env.laptop_dev
-
-python app.py
+exec python app.py
