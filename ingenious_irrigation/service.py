@@ -226,6 +226,7 @@ class AutonomousService:
                 "zone": zone,
                 "schedule": zone_cfg,
                 "decision": decision.as_dict(),
+                "simulation": bool(config.SIMULATION_MODE or config.SIMULATE_CAMERA or config.SIMULATE_FIELD_IO or self.controller.status().get("backend") == "mock"),
             }
             append_jsonl(config.DECISION_LOG, record)
 

@@ -9,11 +9,12 @@
 <body>
   <div class="page-shell">
     <div class="page-frame">
-      <header class="topbar chrome-panel raised">
+      <nav class="site-nav" aria-label="Main navigation"><a class="wordmark" href="/"><span class="brand-mark" aria-hidden="true">II</span><span>Ingenious<strong>Irrigation</strong></span></a><div class="nav-links"><a href="/">Overview</a><a href="/sprinkler-settings" aria-current="page">Sprinkler settings</a><a href="/ai-settings">AI settings</a><a href="/details">Diagnostics</a></div><span class="nav-product">ASTRA</span></nav>
+      <header class="topbar">
         <div>
           <p class="brand-tag">Ingenious Irrigation</p>
           <h1>Sprinkler settings</h1>
-          <p class="hero-copy">Basic sprinkler options. Astra will still protect the yard in the background.</p>
+          <p class="hero-copy">Set manual defaults. Edit individual zone schedules on the overview.</p>
         </div>
         <div class="topbar-actions">
           <a class="ghost-btn" href="/">Back</a>
@@ -24,7 +25,7 @@
         <section class="chrome-panel raised settings-card">
           <div class="section-head">
             <div>
-              <p class="section-kicker">B · Sprinkler</p>
+              <p class="section-kicker">Sprinkler</p>
               <h2>Basics</h2>
             </div>
           </div>
@@ -39,30 +40,30 @@
               <input id="sprinklerDefaultMinutes" type="number" min="1" max="240">
             </label>
             <label class="field-stack">
-              <span class="field-label">Preferred start time</span>
+              <span class="field-label">Preferred start time (stored only)</span>
               <input id="sprinklerStartTime" type="time">
             </label>
 
             <label class="toggle-line">
-              <span>Soak guard</span>
-              <input id="sprinklerSoakGuard" type="checkbox">
+              <span>Soak guard (planned)</span>
+              <input id="sprinklerSoakGuard" type="checkbox" disabled>
             </label>
             <label class="toggle-line">
-              <span>Seasonal blend</span>
-              <input id="sprinklerSeasonalBlend" type="checkbox">
+              <span>Seasonal blend (planned)</span>
+              <input id="sprinklerSeasonalBlend" type="checkbox" disabled>
             </label>
 
             <label class="toggle-line">
-              <span>Quiet hours</span>
-              <input id="sprinklerQuietHours" type="checkbox">
+              <span>Quiet hours (planned)</span>
+              <input id="sprinklerQuietHours" type="checkbox" disabled>
             </label>
             <label class="field-stack">
               <span class="field-label">Quiet start</span>
-              <input id="sprinklerQuietStart" type="time">
+              <input id="sprinklerQuietStart" type="time" disabled>
             </label>
             <label class="field-stack">
               <span class="field-label">Quiet end</span>
-              <input id="sprinklerQuietEnd" type="time">
+              <input id="sprinklerQuietEnd" type="time" disabled>
             </label>
           </div>
 
@@ -74,7 +75,7 @@
     </div>
   </div>
 
-  <div class="toast" id="toast"></div>
-  <script src="/static/app.js"></script>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js" defer></script>
 </body>
 </html>

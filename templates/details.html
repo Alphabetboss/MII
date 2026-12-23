@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ingenious Irrigation · Advanced</title>
   <link rel="stylesheet" href="/static/app.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
 <body>
   <div class="page-shell">
     <div class="page-frame">
-      <header class="topbar chrome-panel raised">
+      <nav class="site-nav" aria-label="Main navigation"><a class="wordmark" href="/"><span class="brand-mark" aria-hidden="true">II</span><span>Ingenious<strong>Irrigation</strong></span></a><div class="nav-links"><a href="/">Overview</a><a href="/sprinkler-settings">Sprinkler settings</a><a href="/ai-settings">AI settings</a><a href="/details" aria-current="page">Diagnostics</a></div><span class="nav-product">ASTRA</span></nav>
+      <header class="topbar">
         <div>
           <p class="brand-tag">Ingenious Irrigation</p>
           <h1>Advanced plant health</h1>
@@ -26,13 +26,13 @@
         <section class="chrome-panel raised details-card">
           <div class="section-head">
             <div>
-              <p class="section-kicker">D · Zone details</p>
+              <p class="section-kicker">Zone details</p>
               <h2>Zone graphs</h2>
             </div>
           </div>
 
           <div id="detailZoneGrid" class="detail-zone-grid"></div>
-          <p class="muted footnote">Tip: You can keep this page hidden for most homeowners — it’s here for power users and diagnostics.</p>
+          <p class="muted footnote">The series shows hydration scores (0 = dry, 5 = balanced, 10 = oversaturated) from decisions saved by the controller. Simulation scores are not field measurements.</p>
         </section>
 
         <section class="chrome-panel raised details-card">
@@ -58,7 +58,7 @@
     </div>
   </div>
 
-  <div class="toast" id="toast"></div>
-  <script src="/static/app.js"></script>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js" defer></script>
 </body>
 </html>

@@ -185,7 +185,9 @@ class ESP32ZoneRelayBoard:
 class ZoneRelayBoard:
     def __init__(self, cfg: RelayConfig) -> None:
         backend = config.HARDWARE_BACKEND
-        if backend == 'ESP32_SERIAL':
+        if config.SIMULATION_MODE or config.SIMULATE_FIELD_IO or config.SIMULATE_CAMERA:
+            self._impl = LocalZoneRelayBoard(cfg, force_mock=True)
+        elif backend == 'ESP32_SERIAL':
             self._impl: RelayBoardProtocol = ESP32ZoneRelayBoard(cfg)
         elif backend == 'MOCK':
             self._impl = LocalZoneRelayBoard(cfg, force_mock=True)

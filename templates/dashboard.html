@@ -3,179 +3,61 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101d24">
   <title>Ingenious Irrigation · Astra</title>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to dashboard</a>
   <div class="page-shell">
     <div class="page-frame">
-      <header class="topbar chrome-panel raised">
-        <div>
-          <p class="brand-tag">Ingenious Irrigation</p>
-          <h1>Astra Overview</h1>
-          <p class="hero-copy">Astra watches, learns, adapts — and only steps in when your yard needs it.</p>
-        </div>
-        <div class="topbar-actions">
-          <span class="status-pill" id="connectionPill">Connecting…</span>
-          <button class="ghost-btn" id="refreshBtn" type="button">Refresh</button>
-        </div>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a class="wordmark" href="/"><span class="brand-mark" aria-hidden="true">II</span><span>Ingenious<strong>Irrigation</strong></span></a>
+        <div class="nav-links"><a href="/" aria-current="page">Overview</a><a href="/sprinkler-settings">Sprinkler settings</a><a href="/ai-settings">AI settings</a><a href="/details">Diagnostics</a></div>
+        <span class="nav-product">ASTRA</span>
+      </nav>
+      <header class="topbar">
+        <div><p class="brand-tag">Control station</p><h1>Yard overview</h1><p class="hero-copy">Monitor conditions, manage watering and work with Astra.</p></div>
+        <div class="topbar-actions"><span class="status-pill" id="connectionPill" role="status">Connecting…</span><button class="ghost-btn" id="refreshBtn" type="button">Refresh</button></div>
       </header>
-
-      <!-- MAIN PAGE (A) · based on your sketch -->
-      <main class="sketch-grid">
-
-        <!-- LEFT COLUMN: Astra message + homeowner input + settings buttons (3,4,5,6,7) -->
-        <section class="sketch-col">
-          <section class="chrome-panel raised sketch-card" aria-labelledby="astraMsgHeading">
-            <div class="sketch-head">
-              <div>
-                <p class="section-kicker">3 · Astra</p>
-                <h2 id="astraMsgHeading">Astra’s message</h2>
-              </div>
-              <button class="ghost-btn" id="greetingBtn" type="button">Status report</button>
-            </div>
-            <div class="message-output" id="messageOutput">Astra online. Yard intelligence standing by.</div>
-            <div class="message-history" id="messageHistory"></div>
-            <!-- Avatar image removed for the laptop version to improve layout -->
-          </section>
-
-          <section class="chrome-panel raised sketch-card" aria-labelledby="homeInputHeading">
-            <div class="sketch-head">
-              <div>
-                <p class="section-kicker">4 · Homeowner</p>
-                <h2 id="homeInputHeading">Ask Astra</h2>
-              </div>
-              <div class="voice-controls" aria-label="Voice controls">
-                <button class="mic-btn" id="micToggleBtn" type="button" title="7 · Mic">Mic</button>
-                <button class="mic-btn" id="convoToggleBtn" type="button" title="Voice conversation">Convo</button>
-              </div>
-            </div>
-
-            <form id="chatForm" class="input-form">
-              <textarea id="chatInput" rows="4" placeholder="Type a question, or say: ‘Astra, water Zone 1 for 10 minutes.’"></textarea>
-              <div class="input-actions">
-                <button class="secondary-btn" id="sendBtn" type="submit">Send</button>
-                <span class="mic-status" id="micStatusLabel">Say “Astra” before a voice command.</span>
-              </div>
-            </form>
-
-            <div class="settings-row sketch-settings-row">
-              <a class="chrome-panel raised launch-card" id="openSprinklerSettingsBtn" href="/sprinkler-settings">
-                <span class="launch-kicker">5</span>
-                <strong>Sprinkler settings</strong>
-                <span>Basic sprinkler setup.</span>
-              </a>
-              <a class="chrome-panel raised launch-card" id="openAiSettingsBtn" href="/ai-settings">
-                <span class="launch-kicker">6</span>
-                <strong>AI settings</strong>
-                <span>How much Astra can adjust.</span>
-              </a>
-            </div>
-          </section>
+      <main id="main">
+        <div class="mode-banner" id="modeBanner" role="status"><span class="mode-dot" aria-hidden="true"></span><strong id="modeLabel">Checking controller</strong><span id="modeDescription">Connecting to the local station.</span></div>
+        <section class="metric-strip" aria-label="Current controller readings">
+          <div class="metric-card"><span>Soil moisture</span><strong id="metricSoil">—</strong><small>Shared sensor reading</small></div>
+          <div class="metric-card"><span>Line pressure</span><strong id="metricPressure">—</strong><small>Shared supply reading</small></div>
+          <div class="metric-card"><span>Temperature</span><strong id="metricTemp">—</strong><small>Environmental sensor</small></div>
+          <div class="metric-card"><span>Watering</span><strong id="metricWatering">—</strong><small id="metricWateringDetail">Waiting for status</small></div>
+          <div class="metric-card clock-card"><span>Local time</span><strong id="clockTime">--:--</strong><small id="clockDate">—</small></div>
         </section>
-
-        <!-- MIDDLE COLUMN: Manual watering (2) + clock -->
-        <section class="sketch-col">
-          <section class="chrome-panel raised sketch-card" aria-labelledby="manualHeading">
-            <div class="sketch-head">
-              <div>
-                <p class="section-kicker">2 · Manual watering</p>
-                <h2 id="manualHeading">Run a zone</h2>
-              </div>
-              <button class="ghost-btn" id="analyzeBtn" type="button">Check yard</button>
-            </div>
-            <div class="manual-grid">
-              <label class="field-stack">
-                <span class="field-label">Zone</span>
-                <select id="manualZoneSelect"></select>
-              </label>
-              <label class="field-stack">
-                <span class="field-label">Minutes</span>
-                <input id="manualMinutesInput" type="number" min="1" max="240" value="10">
-              </label>
-              <div class="manual-buttons">
-                <button class="primary-btn" id="startZoneBtn" type="button">Start</button>
-                <button class="danger-btn" id="stopZoneBtn" type="button">Stop</button>
-              </div>
-            </div>
-            <p class="muted manual-note" id="manualStatus">Astra is standing by.</p>
-          </section>
-
-          <section class="chrome-panel raised sketch-card" aria-labelledby="timeHeading">
-            <div class="sketch-head">
-              <div>
-                <p class="section-kicker">Now</p>
-                <h2 id="timeHeading">Time & date</h2>
-              </div>
-              <span class="status-pill soft" id="clockPill">Live</span>
-            </div>
-            <div class="clock-box">
-              <div class="clock-time" id="clockTime">--:--</div>
-              <div class="clock-date" id="clockDate">—</div>
+        <div class="sketch-grid">
+          <section class="chrome-panel raised sketch-card assistant-card" aria-labelledby="astraMsgHeading">
+            <div class="sketch-head"><div class="astra-heading"><span class="astra-symbol" aria-hidden="true">A</span><div><p class="section-kicker">Irrigation assistant</p><h2 id="astraMsgHeading">Astra</h2></div></div><button class="ghost-btn" id="greetingBtn" type="button">Status report</button></div>
+            <div class="message-output" id="messageOutput" aria-live="polite">Astra online. Yard intelligence standing by.</div>
+            <div class="message-history" id="messageHistory" aria-label="Conversation history"></div>
+            <div class="assistant-input"><div class="sketch-head"><h3 id="homeInputHeading">Ask Astra</h3><div class="voice-controls" aria-label="Voice controls"><button class="mic-btn" id="micToggleBtn" type="button" aria-pressed="false">Mic</button><button class="mic-btn" id="convoToggleBtn" type="button" aria-pressed="false">Convo</button></div></div>
+              <form id="chatForm" class="input-form"><textarea id="chatInput" rows="3" aria-labelledby="homeInputHeading" placeholder="Ask for a yard report or run Zone 1 for 10 minutes."></textarea><div class="input-actions"><span class="mic-status" id="micStatusLabel">Say “Astra” before a voice command.</span><button class="primary-btn" id="sendBtn" type="submit">Send</button></div></form>
+              <div class="quick-links"><a id="openSprinklerSettingsBtn" href="/sprinkler-settings">Sprinkler settings <span aria-hidden="true">↗</span></a><a id="openAiSettingsBtn" href="/ai-settings">AI settings <span aria-hidden="true">↗</span></a></div>
             </div>
           </section>
-        </section>
-
-        <!-- RIGHT COLUMN: Auto Astra settings (1) -->
-        <section class="sketch-col">
-          <section class="chrome-panel raised sketch-card" aria-labelledby="autoHeading">
-            <div class="sketch-head">
-              <div>
-                <p class="section-kicker">1 · Auto Astra</p>
-                <h2 id="autoHeading">Automatic zone care</h2>
-              </div>
-              <span class="grade-pill" id="healthGrade">A</span>
+          <section class="chrome-panel raised sketch-card auto-card" aria-labelledby="autoHeading">
+            <div class="sketch-head"><div><p class="section-kicker">Automation</p><h2 id="autoHeading">Automatic zone care</h2></div><span class="grade-pill" id="healthGrade" title="Indicative moisture grade">—</span></div>
+            <div class="auto-grid"><div class="glass-box zone-selector-box"><p class="field-label">Select zone</p><div class="zone-chip-row" id="autoZoneChips"></div><label class="toggle-line compact-toggle"><div><strong>Astra control</strong><p class="muted">Adjust the saved schedule for this zone.</p></div><input id="astraZoneControlToggle" type="checkbox"></label></div>
+              <div class="glass-box schedule-box"><p class="field-label">Saved schedule</p><div class="schedule-lines"><div><span>Start</span><strong id="autoStartTime">—</strong></div><div><span>Days</span><strong id="autoDays">—</strong></div><div><span>Duration</span><strong id="autoMinutes">—</strong></div></div></div>
+              <details class="schedule-editor"><summary>Edit zone schedule</summary><div class="editor-grid"><label class="field-stack"><span class="field-label">Start time</span><input id="zoneStartInput" type="time"></label><label class="field-stack"><span class="field-label">Minutes (0–240)</span><input id="zoneMinutesInput" type="number" min="0" max="240"></label><label class="field-stack"><span class="field-label">Frequency</span><select id="zoneFrequencyInput"><option value="daily">Daily</option><option value="every_x_days">Every N days</option><option value="days_of_week">Selected days</option></select></label><label class="field-stack"><span class="field-label">Interval (days)</span><input id="zoneIntervalInput" type="number" min="1" max="365"></label><fieldset class="days-field"><legend>Days (selected-days mode)</legend><div class="weekday-row">
+                <label><input type="checkbox" data-day="0">Mon</label><label><input type="checkbox" data-day="1">Tue</label><label><input type="checkbox" data-day="2">Wed</label><label><input type="checkbox" data-day="3">Thu</label><label><input type="checkbox" data-day="4">Fri</label><label><input type="checkbox" data-day="5">Sat</label><label><input type="checkbox" data-day="6">Sun</label></div></fieldset><label class="toggle-line"><span>Scheduled watering enabled</span><input id="zoneScheduleEnabled" type="checkbox"></label><button id="saveZoneScheduleBtn" class="primary-btn" type="button">Save schedule</button></div></details>
+              <div class="glass-box health-box"><p class="field-label">Latest shared yard assessment</p><strong class="health-title" id="healthSummary">Waiting for readings</strong><p class="muted" id="healthNote">Use Check yard for a fresh sample.</p><p class="sensor-note" id="waterDetectionSummary">Water pattern: not checked</p></div>
             </div>
-
-            <div class="auto-grid">
-              <div class="glass-box zone-selector-box">
-                <p class="field-label">Zone</p>
-                <div class="zone-chip-row" id="autoZoneChips"></div>
-                <label class="toggle-line compact-toggle">
-                  <div>
-                    <strong>Astra control</strong>
-                    <p class="muted">Automatic care for this zone only. Manual watering still works.</p>
-                  </div>
-                  <input id="astraZoneControlToggle" type="checkbox">
-                </label>
-              </div>
-              <div class="glass-box schedule-box">
-                <p class="field-label">Schedule</p>
-                <div class="schedule-lines">
-                  <div><span>Start</span><strong id="autoStartTime">--:--</strong></div>
-                  <div><span>Days</span><strong id="autoDays">Daily</strong></div>
-                  <div><span>Minutes</span><strong id="autoMinutes">-- min</strong></div>
-                </div>
-              </div>
-              <div class="glass-box health-box">
-                <p class="field-label">Health</p>
-                <strong class="health-title" id="healthSummary">Astra is checking…</strong>
-                <p class="muted" id="healthNote">Astra is building today’s read.</p>
-              </div>
-            </div>
-
-            <p class="muted">Astra can make small, safe schedule trims if you allow it in AI settings.</p>
           </section>
-        </section>
-
-        <!-- BOTTOM: Logged data (8) + Advanced button (9) -->
-        <section class="chrome-panel raised sketch-wide" aria-labelledby="historyHeading">
-          <div class="sketch-head">
-            <div>
-              <p class="section-kicker">8 · Logged data</p>
-              <h2 id="historyHeading">Zone health over time</h2>
-            </div>
-            <a class="ghost-btn" id="openDetailsBtn" href="/details">9 · Advanced</a>
+          <div class="sketch-col controls-col"><section class="chrome-panel raised sketch-card" aria-labelledby="manualHeading"><div class="sketch-head"><div><p class="section-kicker">Manual control</p><h2 id="manualHeading">Run a zone</h2></div><button class="ghost-btn" id="analyzeBtn" type="button">Check yard</button></div><div class="manual-grid"><label class="field-stack"><span class="field-label">Zone</span><select id="manualZoneSelect"></select></label><label class="field-stack"><span class="field-label">Minutes</span><input id="manualMinutesInput" type="number" min="1" max="240" value="10"></label><div class="manual-buttons"><button class="primary-btn" id="startZoneBtn" type="button">Start watering</button><button class="danger-btn" id="stopZoneBtn" type="button">Stop</button></div></div><p class="manual-note" id="manualStatus" role="status">Waiting for connection.</p></section>
+            <section class="chrome-panel raised sketch-card simulation-card" id="simulationCard" hidden aria-labelledby="simHeading"><div class="sketch-head"><div><p class="section-kicker">Prototype lab</p><h2 id="simHeading">Simulation test</h2></div><span class="status-pill soft">Mock inputs</span></div><label class="field-stack"><span class="field-label">Test scenario</span><select id="simScenario"><option value="healthy">Healthy</option><option value="dry">Dry turf</option><option value="yellow">Yellowing</option><option value="water">Standing water</option></select></label><label class="toggle-line"><span>Person in spray area</span><input id="simPeople" type="checkbox"></label><button class="secondary-btn" id="applySimulationBtn" type="button">Apply scenario</button><p class="muted">Changes synthetic data only when simulation is enabled.</p></section>
           </div>
-          <div class="zone-history-grid" id="zoneHistoryGrid"></div>
-          <p class="muted footnote">Astra learns from every run, weather swing, and plant response — the graphs get smarter over time.</p>
-        </section>
-
+          <section class="chrome-panel raised sketch-wide" aria-labelledby="historyHeading"><div class="sketch-head"><div><p class="section-kicker">Recorded activity</p><h2 id="historyHeading">Zone decision history</h2></div><a class="ghost-btn" id="openDetailsBtn" href="/details">Diagnostics →</a></div><div class="zone-history-grid" id="zoneHistoryGrid"></div><p class="muted footnote">Charts use logged Astra schedule decisions, not fabricated readings. Measurements are shared unless separate zone sensors are installed and integrated.</p></section>
+        </div>
       </main>
+      <footer class="site-footer"><span>Ingenious Irrigation · Astra control station</span><span>Prototype · validate on the bench before connecting valves</span></footer>
     </div>
   </div>
-
-  <div class="toast" id="toast"></div>
-  <script src="/static/app.js"></script>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js" defer></script>
 </body>
 </html>

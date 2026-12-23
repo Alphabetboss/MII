@@ -60,3 +60,9 @@ Laptop test quick start
 - MII is a Flask application. GitHub Pages cannot execute its Python routes, so the workflow now verifies simulation instead of uploading the whole repository. Run the actual controller locally; do not expose its unauthenticated API to the internet.
 - A camera water-motion flag alone does not identify a leak. The current experimental guard requires additional abnormal soil or pressure evidence. It inhibits scheduled starts while that condition persists; a detected pressure safety fault can independently stop watering. An upstream leak may require a physical master valve or manual shutoff.
 - Hardware calibration, per-zone sensor placement, relay fail-safe behavior, and actual field detection accuracy remain to be validated with controlled trials. Simulation results are not field measurements.
+
+## Dashboard modernization
+
+- Overview includes shared sensor readings, controller mode, manual controls, Astra conversation, per-zone schedule editing, and simulation scenario selection. The diagnostics charts show recorded decision scores rather than generated demo history and work without a CDN.
+- Previously unfinished animal deterrence, quiet hours, seasonal blending, and soak guard remain visible as planned features rather than claiming to control hardware.
+- A simulation flag forces mock relay outputs. The prototype leak guard pauses scheduled starts while corroborating evidence persists; other schedules resume according to their saved times after the condition clears. The guard does not automatically start an unscheduled zone.
